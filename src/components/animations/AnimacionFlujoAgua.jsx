@@ -1,8 +1,18 @@
-import React, { useRef, useEffect, useState } from 'react';
+import { useRef, useEffect, useState } from 'react';
 import { Waves, Pause, Play, Gauge } from 'lucide-react';
+import { useLanguage } from '../../context/LanguageContext';
 
-export const AnimacionFlujoAgua = ({ initialFlowing = true }) => {
-  const [isFlowing, setIsFlowing] = useState(initialFlowing);
+export const AnimacionFlujoAgua = ({
+  initialFlowing = true,
+  pressure = 3.2,
+  flowRate = 14.5,
+}) => {
+  const { t } = useLanguage();
+  const [manualToggle, setManualToggle] = useState({ base: initialFlowing, value: null });
+  const isFlowing =
+    manualToggle.base === initialFlowing && manualToggle.value !== null
+      ? manualToggle.value
+      : initialFlowing;
   const canvasRef = useRef(null);
   const animFrameRef = useRef(null);
   const phaseRef = useRef(0);
@@ -110,16 +120,20 @@ export const AnimacionFlujoAgua = ({ initialFlowing = true }) => {
           </div>
           <div className="min-w-0">
             <h4 className="font-bold text-base sm:text-lg text-slate-900 dark:text-white truncate">
-              Flujo de Tubería Principal
+              {t('flow.title')}
             </h4>
             <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 truncate mt-0.5">
-              {isFlowing ? 'Circulación activa · 3.2 bar' : 'Flujo en pausa'}
+              {isFlowing
+                ? pressure !== null && pressure !== undefined
+                  ? t('flow.activePressure', { pressure: Number(pressure).toFixed(1) })
+                  : t('flow.activeNoSensor')
+                : t('flow.paused')}
             </p>
           </div>
         </div>
 
         <button
-          onClick={() => setIsFlowing(!isFlowing)}
+          onClick={() => setManualToggle({ base: initialFlowing, value: !isFlowing })}
           className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 border transition shrink-0 cursor-pointer ${
             isFlowing
               ? 'bg-sky-500/15 text-sky-600 dark:text-sky-400 border-sky-400/30'
@@ -128,11 +142,11 @@ export const AnimacionFlujoAgua = ({ initialFlowing = true }) => {
         >
           {isFlowing ? (
             <>
-              <Pause className="w-4 h-4" /> Pausar
+              <Pause className="w-4 h-4" /> {t('flow.pause')}
             </>
           ) : (
             <>
-              <Play className="w-4 h-4" /> Reanudar
+              <Play className="w-4 h-4" /> {t('flow.resume')}
             </>
           )}
         </button>
@@ -145,10 +159,21 @@ export const AnimacionFlujoAgua = ({ initialFlowing = true }) => {
       <div className="flex items-center justify-between text-xs sm:text-sm pt-3 border-t border-slate-200 dark:border-sky-400/15">
         <span className="font-mono text-sky-600 dark:text-sky-400 font-bold flex items-center gap-1.5">
           <Gauge className="w-4 h-4" />
-          {isFlowing ? '14.5 L/min' : '0.0 L/min'}
+          {flowRate === null || flowRate === undefined
+            ? t('flow.noSensor')
+            : isFlowing
+            ? `${Number(flowRate).toFixed(1)} L/min`
+            : '0.0 L/min'}
         </span>
         <span className="text-slate-500 dark:text-slate-400 font-medium">
-          Presión: <strong className="text-slate-800 dark:text-slate-200">{isFlowing ? '3.2 bar' : '0.0 bar'}</strong>
+          {t('flow.pressureLabel')}{' '}
+          <strong className="text-slate-800 dark:text-slate-200">
+            {pressure === null || pressure === undefined
+              ? t('flow.pressureNoSensor')
+              : isFlowing
+              ? `${Number(pressure).toFixed(1)} bar`
+              : '0.0 bar'}
+          </strong>
         </span>
       </div>
     </div>

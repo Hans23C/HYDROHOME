@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useMemo } from 'react';
 import { Sparkles, Check, ChevronDown } from 'lucide-react';
 
 export const DEFAULT_TECHNICAL_TEMPLATES = [
@@ -29,17 +29,13 @@ export const NordAutocomplete = ({
   rows = 3,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
-  const [filteredTemplates, setFilteredTemplates] = useState(templates);
   const containerRef = useRef(null);
 
-  useEffect(() => {
-    if (!value) {
-      setFilteredTemplates(templates);
-    } else {
-      const lower = value.toLowerCase();
-      const filtered = templates.filter((t) => t.toLowerCase().includes(lower));
-      setFilteredTemplates(filtered.length > 0 ? filtered : templates);
-    }
+  const filteredTemplates = useMemo(() => {
+    if (!value) return templates;
+    const lower = value.toLowerCase();
+    const filtered = templates.filter((t) => t.toLowerCase().includes(lower));
+    return filtered.length > 0 ? filtered : templates;
   }, [value, templates]);
 
   useEffect(() => {

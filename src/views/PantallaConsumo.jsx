@@ -1,6 +1,7 @@
-import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
+import { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { CalendarRange } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useLanguage } from '../context/LanguageContext';
 import { GraficaPeriodoInteractiva } from '../components/charts/GraficaPeriodoInteractiva';
 import { SelectorPeriodoConsumo } from '../components/consumo/SelectorPeriodoConsumo';
 import {
@@ -17,13 +18,26 @@ const MONTHS_ES = [
   'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre',
 ];
 
-const getWeekRangeLabel = (date) => {
+const MONTHS_EN = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+const getWeekRangeLabel = (date, isEnglish) => {
   const { start, end } = getWeekBounds(date);
+  const months = isEnglish ? MONTHS_EN : MONTHS_ES;
+
+  if (isEnglish) {
+    if (start.getMonth() === end.getMonth()) {
+      return `Week of ${months[start.getMonth()]} ${start.getDate()}–${end.getDate()}`;
+    }
+    return `Week of ${months[start.getMonth()].slice(0, 3)} ${start.getDate()} – ${months[end.getMonth()].slice(0, 3)} ${end.getDate()}`;
+  }
 
   if (start.getMonth() === end.getMonth()) {
-    return `Semana del ${start.getDate()} al ${end.getDate()} de ${MONTHS_ES[start.getMonth()]}`;
+    return `Semana del ${start.getDate()} al ${end.getDate()} de ${months[start.getMonth()]}`;
   }
-  return `Semana del ${start.getDate()} ${MONTHS_ES[start.getMonth()].slice(0, 3)} al ${end.getDate()} ${MONTHS_ES[end.getMonth()].slice(0, 3)}`;
+  return `Semana del ${start.getDate()} ${months[start.getMonth()].slice(0, 3)} al ${end.getDate()} ${months[end.getMonth()].slice(0, 3)}`;
 };
 
 // Calcula la moda estadística (color predominante) de un arreglo de fechas
@@ -54,6 +68,7 @@ const getPredominantStatus = (dates) => {
 
 export const PantallaConsumo = () => {
   const { activeSystem } = useAuth();
+  const { isEnglish, t } = useLanguage();
   const sys = activeSystem || {
     name: 'Casa Principal',
     address: 'Av. Jacarandas #124, Jardines del Valle',
@@ -73,10 +88,12 @@ export const PantallaConsumo = () => {
   const chartSectionRef = useRef(null);
   const intenseTimeoutRef = useRef(null);
   const restartTimeoutRef = useRef(null);
+  const scrollTimeoutRef = useRef(null);
 
   const triggerIntenseAndScroll = useCallback((shouldRestart = false) => {
     if (intenseTimeoutRef.current) clearTimeout(intenseTimeoutRef.current);
     if (restartTimeoutRef.current) clearTimeout(restartTimeoutRef.current);
+    if (scrollTimeoutRef.current) clearTimeout(scrollTimeoutRef.current);
 
     if (shouldRestart) {
       // Reinicia brevemente el ciclo visual al cambiar de pestaña
@@ -93,7 +110,7 @@ export const PantallaConsumo = () => {
       setIsIntense(false);
     }, 10000);
 
-    setTimeout(() => {
+    scrollTimeoutRef.current = setTimeout(() => {
       chartSectionRef.current?.scrollIntoView({
         behavior: 'smooth',
         block: 'start',
@@ -105,6 +122,7 @@ export const PantallaConsumo = () => {
     return () => {
       if (intenseTimeoutRef.current) clearTimeout(intenseTimeoutRef.current);
       if (restartTimeoutRef.current) clearTimeout(restartTimeoutRef.current);
+      if (scrollTimeoutRef.current) clearTimeout(scrollTimeoutRef.current);
     };
   }, []);
 
@@ -158,38 +176,41 @@ export const PantallaConsumo = () => {
 
   // Configuración de la única tarjeta persistente según la pestaña activa (Día / Semana / Mes)
   const activeCard = useMemo(() => {
+    const months = isEnglish ? MONTHS_EN : MONTHS_ES;
     const cardsByPeriod = {
       day: {
         id: 'day',
-        title: 'GRÁFICA POR DÍA',
-        badge: 'POR DÍA',
+        title: t('consumption.chartDay'),
+        badge: t('consumption.badgeDay'),
         badgeClass: 'bg-emerald-500 text-white shadow-emerald-500/30',
-        date: `${selectedDate.getDate()} de ${MONTHS_ES[selectedDate.getMonth()]}, ${selectedDate.getFullYear()}`,
+        date: isEnglish
+          ? `${months[selectedDate.getMonth()]} ${selectedDate.getDate()}, ${selectedDate.getFullYear()}`
+          : `${selectedDate.getDate()} de ${months[selectedDate.getMonth()]}, ${selectedDate.getFullYear()}`,
         address: sys.address,
         metricValue: `${selectedDayConsumption} L`,
       },
       week: {
         id: 'week',
-        title: 'GRÁFICA POR SEMANA',
-        badge: 'POR SEMANA',
+        title: t('consumption.chartWeek'),
+        badge: t('consumption.badgeWeek'),
         badgeClass: 'bg-cyan-600 text-white shadow-cyan-500/30',
-        date: getWeekRangeLabel(selectedDate),
+        date: getWeekRangeLabel(selectedDate, isEnglish),
         address: sys.address,
         metricValue: `${((selectedDayConsumption * 7) / 1000).toFixed(2)} m³`,
       },
       month: {
         id: 'month',
-        title: 'GRÁFICA POR MES',
-        badge: 'POR MES',
+        title: t('consumption.chartMonth'),
+        badge: t('consumption.badgeMonth'),
         badgeClass: 'bg-slate-900 dark:bg-slate-700 text-white',
-        date: `${MONTHS_ES[selectedDate.getMonth()]} ${selectedDate.getFullYear()}`,
+        date: `${months[selectedDate.getMonth()]} ${selectedDate.getFullYear()}`,
         address: sys.address,
         metricValue: `${((selectedDayConsumption * 30) / 1000).toFixed(1)} m³`,
       },
     };
 
     return cardsByPeriod[selectedPeriod] || cardsByPeriod.day;
-  }, [selectedPeriod, selectedDate, selectedDayConsumption, sys.address]);
+  }, [selectedPeriod, selectedDate, selectedDayConsumption, sys.address, isEnglish, t]);
 
   return (
     <div className="flex-1 flex flex-col bg-white dark:bg-[#0B1726] rounded-t-[36px] p-5 sm:p-7 pb-24 shadow-xl text-slate-800 dark:text-slate-100">
@@ -201,14 +222,12 @@ export const PantallaConsumo = () => {
           </div>
           <div className="min-w-0">
             <p className="text-xs sm:text-sm font-bold text-slate-800 dark:text-white leading-tight">
-              Periodo de consulta
+              {t('consumption.periodTitle')}
             </p>
             <p className="text-[11px] sm:text-xs font-medium text-cyan-700 dark:text-cyan-300 leading-tight mt-0.5">
-              Elige visualizar por Día, Semana o Mes
+              {t('consumption.periodSubtitle')}
             </p>
           </div>
-
-
         </div>
 
         <div className="mb-5">

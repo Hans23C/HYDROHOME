@@ -73,16 +73,6 @@ export const BotonFlotanteSoporteIA = ({
       fit: Fit.Cover,
       alignment: Alignment.Center,
     }),
-    onLoad: () => {
-      if (!rive) return;
-      const smNames = rive.stateMachineNames;
-      if (smNames && smNames.length > 0) {
-        const mainSM = smNames[0];
-        rive.play(mainSM);
-        const inputs = rive.stateMachineInputs(mainSM) || [];
-        riveInputsRef.current = inputs;
-      }
-    },
   });
 
   // Inicialización reactiva de la State Machine cuando la instancia rive está lista
@@ -102,6 +92,14 @@ export const BotonFlotanteSoporteIA = ({
     } else if (rive.animationNames?.length > 0) {
       rive.play(rive.animationNames[0]);
     }
+    return () => {
+      try {
+        rive.stop?.();
+      } catch {
+        // Ignorar si la instancia Rive ya fue liberada
+      }
+      riveInputsRef.current = [];
+    };
   }, [rive]);
 
   // Ciclo de vida temporal (10,000ms) al abrir la app y al cambiar de pestaña o apartado

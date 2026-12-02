@@ -1,6 +1,6 @@
-import React from 'react';
-import { Bell, ChevronLeft, Droplets } from 'lucide-react';
+import { Bell, BellOff, ChevronLeft, Droplets } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { useLanguage } from '../../context/LanguageContext';
 import { AvatarUsuario } from '../common/AvatarUsuario';
 
 export const Encabezado = ({
@@ -12,8 +12,9 @@ export const Encabezado = ({
   showBell = true,
   className = '',
 }) => {
-  const { notifications } = useAuth();
-  const hasUnseen = notifications?.some((n) => n.unseen);
+  const { notifications, notificacionesActivas } = useAuth();
+  const { t } = useLanguage();
+  const hasUnseen = notificacionesActivas && notifications?.some((n) => n.unseen);
 
   return (
     <header
@@ -25,7 +26,7 @@ export const Encabezado = ({
           <button
             onClick={onBack}
             className="w-10 h-10 rounded-full flex items-center justify-center hover:bg-white/10 active:scale-95 transition cursor-pointer text-white"
-            title="Volver"
+            title={t('header.back')}
           >
             <ChevronLeft className="w-6 h-6" />
           </button>
@@ -33,7 +34,7 @@ export const Encabezado = ({
           <button
             onClick={onOpenProfile}
             className="group flex items-center gap-2 cursor-pointer focus:outline-none"
-            title="Ver Perfil"
+            title={t('header.viewProfile')}
           >
             <AvatarUsuario size="md" />
           </button>
@@ -71,17 +72,34 @@ export const Encabezado = ({
         )}
       </div>
 
-      {/* Botón Derecho: Campana de Notificaciones con punto rojo */}
+      {/* Botón Derecho: Campana de Notificaciones (activa con punto rojo o silenciada BellOff) */}
       <div className="flex items-center">
         {showBell ? (
           <button
             onClick={onOpenNotifications}
-            className="relative w-10 h-10 rounded-full flex items-center justify-center hover:bg-white/10 active:scale-95 transition cursor-pointer text-white"
-            title="Notificaciones"
+            className={`relative w-10 h-10 rounded-full flex items-center justify-center hover:bg-white/10 active:scale-95 transition cursor-pointer ${
+              notificacionesActivas ? 'text-white' : 'text-white/55'
+            }`}
+            title={
+              notificacionesActivas
+                ? t('header.notificationsActive')
+                : t('header.notificationsMuted')
+            }
+            aria-label={
+              notificacionesActivas
+                ? t('header.notificationsActive')
+                : t('header.notificationsMuted')
+            }
           >
-            <Bell className="w-5.5 h-5.5 fill-white/10" />
-            {hasUnseen && (
-              <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-[#0284C7] dark:ring-[#1E2022] animate-pulse" />
+            {notificacionesActivas ? (
+              <>
+                <Bell className="w-5.5 h-5.5 fill-white/10" />
+                {hasUnseen && (
+                  <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-[#0284C7] dark:ring-[#1E2022] animate-pulse" />
+                )}
+              </>
+            ) : (
+              <BellOff className="w-5 h-5" />
             )}
           </button>
         ) : (

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import {
   Bell,
   X,
@@ -6,7 +6,6 @@ import {
   ShieldCheck,
   Zap,
   Wrench,
-  CheckCircle2,
   Home,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';

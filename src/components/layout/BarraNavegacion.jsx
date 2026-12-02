@@ -1,7 +1,7 @@
-import React from 'react';
 import { motion } from 'motion/react';
 import { Home, FileText, Package, User } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { useLanguage } from '../../context/LanguageContext';
 
 export const BarraNavegacion = ({
   activeTab = 0,
@@ -9,14 +9,15 @@ export const BarraNavegacion = ({
   isInsideFrame = false,
   className = '',
 }) => {
-  const { notifications } = useAuth();
-  const hasUnseen = notifications?.some((n) => n.unseen);
+  const { notifications, notificacionesActivas } = useAuth();
+  const { t } = useLanguage();
+  const hasUnseen = notificacionesActivas && notifications?.some((n) => n.unseen);
 
   const tabs = [
-    { id: 0, label: 'Inicio', icon: Home },
-    { id: 1, label: 'Consumo', icon: FileText },
-    { id: 2, label: 'Sistemas', icon: Package },
-    { id: 3, label: 'Perfil', icon: User, hasBadge: hasUnseen },
+    { id: 0, label: t('nav.home'), icon: Home },
+    { id: 1, label: t('nav.consumption'), icon: FileText },
+    { id: 2, label: t('nav.systems'), icon: Package },
+    { id: 3, label: t('nav.profile'), icon: User, hasBadge: hasUnseen },
   ];
 
   const wrapperClass = isInsideFrame

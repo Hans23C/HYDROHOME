@@ -1,6 +1,7 @@
-import React, { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { LanguageProvider, useLanguage } from './context/LanguageContext';
 import { PantallaCarga } from './views/PantallaCarga';
 import { PantallaIniciarSesion } from './views/PantallaIniciarSesion';
 import { PanelInicio } from './views/PanelInicio';
@@ -24,6 +25,7 @@ import { BotonFlotanteSoporteIA } from './components/common/BotonFlotanteSoporte
 
 const AppContent = () => {
   const { user, logout, viewMode, toggleViewMode } = useAuth();
+  const { t } = useLanguage();
 
   // Persistencia de etapa de la app: si existe sesión en localStorage, entra directo a 'tabs'
   const [appStage, setAppStage] = useState(() => {
@@ -35,7 +37,9 @@ const AppContent = () => {
       if (hasToken && hasUser) {
         return 'tabs';
       }
-    } catch (_) {}
+    } catch {
+      // Ignorar error de acceso a localStorage
+    }
     return 'splash';
   });
 
@@ -44,7 +48,7 @@ const AppContent = () => {
     try {
       const savedTab = localStorage.getItem('hydro_active_tab');
       return savedTab !== null ? Number(savedTab) : 0;
-    } catch (_) {
+    } catch {
       return 0;
     }
   });
@@ -59,17 +63,24 @@ const AppContent = () => {
   // Modales globales
   const [isAvatarSelectorOpen, setIsAvatarSelectorOpen] = useState(false);
   const [isLogoutOpen, setIsLogoutOpen] = useState(false);
+  const mainRef = useRef(null);
+
+  // Reiniciar el scroll superior al cambiar de pestaña o sub-vista para evitar encabezados cortados
+  useEffect(() => {
+    if (mainRef.current) {
+      mainRef.current.scrollTop = 0;
+    }
+  }, [activeTab, subView]);
 
   // Mantener sincronizado el estado de navegación y sesión con localStorage
   useEffect(() => {
     if (user) {
       localStorage.setItem('hydro_app_stage', 'tabs');
       localStorage.setItem('hydro_active_tab', String(activeTab));
-      if (appStage === 'login') {
-        setAppStage('tabs');
-      }
     }
-  }, [user, activeTab, appStage]);
+  }, [user, activeTab]);
+
+  const effectiveAppStage = user && appStage === 'login' ? 'tabs' : appStage;
 
   const handleSplashFinish = useCallback((target) => {
     if (target === 'login' && !localStorage.getItem('session_token')) {
@@ -79,7 +90,7 @@ const AppContent = () => {
     }
   }, []);
 
-  if (appStage === 'splash') {
+  if (effectiveAppStage === 'splash') {
     return (
       <AnimatePresence mode="wait">
         <PantallaCarga key="splash" onFinish={handleSplashFinish} />
@@ -87,7 +98,7 @@ const AppContent = () => {
     );
   }
 
-  if (appStage === 'login' || !user) {
+  if (effectiveAppStage === 'login' || !user) {
     return (
       <AnimatePresence mode="wait">
         <PantallaIniciarSesion
@@ -133,25 +144,25 @@ const AppContent = () => {
     setSubView(null);
   };
 
-  // Títulos dinámicos de cabecera 100% en español
+  // Títulos dinámicos de cabecera bilingües (Español México / Inglés)
   const getHeaderTitle = () => {
-    if (subView === 'notifications') return 'Notificaciones';
-    if (subView === 'chat') return 'Soporte Inteligente';
-    if (subView === 'contact') return 'Servicios de Agua Potable';
-    if (subView === 'edit-avatar') return 'Editar Perfil';
-    if (subView === 'change-password') return 'Cambiar Contraseña';
-    if (subView === 'add-system') return 'Agregar Nuevo Sistema';
-    if (subView === 'faq') return 'Bitácora de Incidencias';
+    if (subView === 'notifications') return t('header.notifications');
+    if (subView === 'chat') return t('header.chat');
+    if (subView === 'contact') return t('header.services');
+    if (subView === 'edit-avatar') return t('header.editProfile');
+    if (subView === 'change-password') return t('header.changePassword');
+    if (subView === 'add-system') return t('header.addSystem');
+    if (subView === 'faq') return t('header.incidents');
 
     switch (activeTab) {
       case 0:
         return null; // Muestra el logo de Hydro Home
       case 1:
-        return 'Historial de Consumo';
+        return t('header.consumption');
       case 2:
-        return 'Mis Sistemas';
+        return t('header.systems');
       case 3:
-        return 'Mi Perfil';
+        return t('header.profile');
       default:
         return null;
     }
@@ -272,7 +283,7 @@ const AppContent = () => {
           <PanelInicio
             onNavigateToSystems={() => setActiveTab(2)}
             onNavigateToReports={() => setSubView('faq')}
-            onNavigateToChat={() => setSubView('chat')}
+            onNavigateToChat={handleOpenSupportBot}
             onNavigateToServices={() => setSubView('contact')}
           />
         );
@@ -287,10 +298,12 @@ const AppContent = () => {
       <NordToastGroup position="top-right" />
 
       {/* Selector de Avatar DiceBear */}
-      <ModalSelectorAvatar
-        isOpen={isAvatarSelectorOpen}
-        onClose={() => setIsAvatarSelectorOpen(false)}
-      />
+      {isAvatarSelectorOpen && (
+        <ModalSelectorAvatar
+          isOpen={isAvatarSelectorOpen}
+          onClose={() => setIsAvatarSelectorOpen(false)}
+        />
+      )}
 
       {/* Diálogo de Confirmación de Cierre de Sesión */}
       <DialogoCerrarSesion
@@ -321,7 +334,7 @@ const AppContent = () => {
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold transition-colors cursor-pointer"
           >
             <Monitor className="w-3.5 h-3.5" />
-            <span>{viewMode === 'mobile-frame' ? 'Pantalla Completa' : 'Modo Simulador'}</span>
+            <span>{viewMode === 'mobile-frame' ? t('app.fullscreen') : t('app.simulator')}</span>
           </button>
         </div>
 
@@ -339,10 +352,13 @@ const AppContent = () => {
             }}
           />
 
-          {/* Único Contenedor con Scroll Vertical (o contenedor fijo para Chat) */}
+          {/* Único Contenedor con Scroll Vertical (o contenedor fijo para vistas con scroll propio) */}
           <main
+            ref={mainRef}
             className={`flex-1 min-h-0 w-full overflow-x-hidden overscroll-y-none bg-white dark:bg-[#0B1726] rounded-t-[28px] -mt-6 relative z-20 no-scrollbar ${
-              subView === 'chat' ? 'overflow-hidden flex flex-col pb-0' : 'overflow-y-auto pb-0'
+              subView === 'chat' || subView === 'contact'
+                ? 'overflow-hidden flex flex-col pb-0'
+                : 'overflow-y-auto pb-0'
             }`}
           >
             <AnimatePresence mode="wait">
@@ -353,7 +369,7 @@ const AppContent = () => {
                 exit={{ opacity: 0, y: -10 }}
                 transition={{ duration: 0.22, ease: 'easeOut' }}
                 className={
-                  subView === 'chat'
+                  subView === 'chat' || subView === 'contact'
                     ? 'flex-1 min-h-0 h-full w-full min-w-0 flex flex-col'
                     : 'min-h-full w-full min-w-0 flex flex-col'
                 }
@@ -387,8 +403,10 @@ const AppContent = () => {
 
 export default function App() {
   return (
-    <AuthProvider>
-      <AppContent />
-    </AuthProvider>
+    <LanguageProvider>
+      <AuthProvider>
+        <AppContent />
+      </AuthProvider>
+    </LanguageProvider>
   );
 }

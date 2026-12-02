@@ -1,13 +1,11 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { TrendingUp, TrendingDown, DollarSign } from 'lucide-react';
 
 export const GraficaPeriodoInteractiva = ({
   period = 'day',
-  systemName = 'Casa Principal',
   selectedDate,
 }) => {
   const [hoveredPoint, setHoveredPoint] = useState(null);
-  const [rangeIndex, setRangeIndex] = useState(0); // Para filtros secundarios dentro del periodo
 
   // Factor determinístico según la fecha seleccionada en el calendario para reflejar cambios dinámicos
   const dateFactor = selectedDate
@@ -59,7 +57,7 @@ export const GraficaPeriodoInteractiva = ({
 
   const currentVal = data[data.length - 1];
   const prevVal = data.length > 1 ? data[data.length - 2] : currentVal;
-  const diffPercent = ((currentVal - prevVal) / prevVal) * 100;
+  const diffPercent = prevVal !== 0 ? ((currentVal - prevVal) / prevVal) * 100 : 0;
   const isIncrease = diffPercent >= 0;
 
   const avg = data.reduce((a, b) => a + b, 0) / data.length;
@@ -79,8 +77,8 @@ export const GraficaPeriodoInteractiva = ({
   const yMin = currentDataset.scaleY.min;
   const yMax = currentDataset.scaleY.max;
 
-  const getX = (idx) => paddingLeft + (idx / (data.length - 1)) * chartW;
-  const getY = (val) => paddingTop + chartH - ((val - yMin) / (yMax - yMin)) * chartH;
+  const getX = (idx) => paddingLeft + (idx / Math.max(1, data.length - 1)) * chartW;
+  const getY = (val) => paddingTop + chartH - ((val - yMin) / Math.max(1, yMax - yMin)) * chartH;
 
   // Curva Bézier fluida
   let pathD = `M ${getX(0)} ${getY(data[0])}`;

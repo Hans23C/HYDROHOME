@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { motion } from 'motion/react';
 import {
   Home as HomeIcon,
@@ -8,6 +8,7 @@ import {
   Truck,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useLanguage } from '../context/LanguageContext';
 import { AnimacionNivelCisterna } from '../components/animations/AnimacionNivelCisterna';
 import { AnimacionFlujoAgua } from '../components/animations/AnimacionFlujoAgua';
 import { AppleEmoji } from '../components/common/AppleEmoji';
@@ -72,34 +73,67 @@ export const PanelInicio = ({
     activeSystem,
     togglePump: globalTogglePump,
     addToast,
+    activeEsp32Enabled: esp32Enabled,
+    esp32Busy,
+    esp32Data,
+    setActiveEsp32Pump,
   } = useAuth();
+  const { isEnglish, t } = useLanguage();
 
-  // =========================================================================
-  // HOOKS DE ESTADO LOCAL SIMULADOS (Preparados para conexión con Backend/API)
-  // =========================================================================
-  const [cisternLevel, setCisternLevel] = useState(activeSystem?.level ?? 0.82);
-  const [cisternCapacity] = useState(activeSystem?.capacity ?? 10000);
-  const [pumpActive, setPumpActive] = useState(activeSystem?.pumpActive ?? true);
-  const [pressure, setPressure] = useState(activeSystem?.pressure ?? 3.6);
-  const [flowRate, setFlowRate] = useState(activeSystem?.flowRate ?? 14.5);
+  // Estado local para demostración cuando el ESP32 del sistema activo no está enlazado
+  const [localState, setLocalState] = useState({
+    systemId: activeSystem?.id ?? null,
+    pumpActive: activeSystem?.pumpActive ?? true,
+    pressure: activeSystem?.pressure ?? 3.6,
+    flowRate: activeSystem?.flowRate ?? 14.5,
+  });
   const [isSimulatingLeak, setIsSimulatingLeak] = useState(false);
   const [saludoActual] = useState(() => seleccionarSaludoSingular());
+  const leakTimeoutRef = useRef(null);
 
-  // Sincronización reactiva ante cambios de vivienda o sistema
   useEffect(() => {
-    if (activeSystem) {
-      setCisternLevel(activeSystem.level ?? 0.82);
-      setPumpActive(activeSystem.pumpActive ?? true);
-      setPressure(activeSystem.pressure ?? 3.6);
-      setFlowRate(activeSystem.flowRate ?? 14.5);
-    }
-  }, [activeSystem]);
+    return () => {
+      if (leakTimeoutRef.current) clearTimeout(leakTimeoutRef.current);
+    };
+  }, []);
 
-  // Manejador: Encender o Apagar la Bomba Presurizadora
-  const handleTogglePump = () => {
+  const isLocalMatchingSystem = localState.systemId === (activeSystem?.id ?? null);
+  const localPumpActive = isLocalMatchingSystem
+    ? localState.pumpActive
+    : (activeSystem?.pumpActive ?? true);
+  const localPressure = isLocalMatchingSystem
+    ? localState.pressure
+    : (activeSystem?.pressure ?? 3.6);
+  const localFlowRate = isLocalMatchingSystem
+    ? localState.flowRate
+    : (activeSystem?.flowRate ?? 14.5);
+
+  // Telemetría compartida desde AuthContext (gestionada en Sistemas / Agregar Nuevo Sistema)
+  const cisternCapacity = activeSystem?.capacity ?? 10000;
+  const cisternLevel =
+    esp32Enabled && typeof esp32Data.level === 'number'
+      ? esp32Data.level
+      : (activeSystem?.level ?? 0.82);
+  const pumpActive = esp32Enabled ? esp32Data.pumpActive : localPumpActive;
+  const pressure = esp32Enabled ? esp32Data.pressure : localPressure;
+  const flowRate = esp32Enabled ? esp32Data.flowRate : localFlowRate;
+  const esp32Meta = esp32Data;
+
+  // Manejador: Encender o Apagar la Bomba Presurizadora (Local o ESP32 Real)
+  const handleTogglePump = async () => {
     const nextState = !pumpActive;
-    setPumpActive(nextState);
-    setPressure(nextState ? 3.6 : 0.0);
+
+    if (esp32Enabled) {
+      await setActiveEsp32Pump(nextState);
+      return;
+    }
+
+    setLocalState({
+      systemId: activeSystem?.id ?? null,
+      pumpActive: nextState,
+      pressure: nextState ? 3.6 : 0.0,
+      flowRate: nextState ? 14.5 : 0.0,
+    });
 
     if (globalTogglePump && activeSystem?.id) {
       globalTogglePump(activeSystem.id, nextState ? 'auto' : 'off');
@@ -115,23 +149,26 @@ export const PanelInicio = ({
     });
   };
 
-  // Manejador: Simulación de Diagnóstico Acústico de Microfugas
+  // Manejador: Simulación de Diagnóstico Acústico de Microfugas (respeta notificacionesActivas)
   const handleTestLeak = () => {
     setIsSimulatingLeak(true);
     addToast?.({
-      title: 'Diagnóstico de Fugas',
-      message: 'Analizando variaciones de presión y estanqueidad en tuberías...',
+      title: t('home.leak.title'),
+      message: t('home.leak.checking'),
       variant: 'info',
       duration: 3000,
+      isAlert: true,
     });
 
-    setTimeout(() => {
+    if (leakTimeoutRef.current) clearTimeout(leakTimeoutRef.current);
+    leakTimeoutRef.current = setTimeout(() => {
       setIsSimulatingLeak(false);
       addToast?.({
-        title: '✅ Sistema Hermético',
-        message: 'No se detectaron fugas en la red de distribución.',
+        title: t('home.leak.okTitle'),
+        message: t('home.leak.okMsg'),
         variant: 'success',
         duration: 4000,
+        isAlert: true,
       });
     }, 1800);
   };
@@ -143,11 +180,11 @@ export const PanelInicio = ({
       {/* ============================================================== */}
       <div className="pt-1">
         <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight flex items-center gap-2.5 flex-wrap">
-          <span>{saludoActual.texto}</span>
+          <span>{isEnglish ? 'Welcome back!' : saludoActual.texto}</span>
           <AppleEmoji emoji={saludoActual.emoji} size={30} className="shrink-0" />
         </h2>
         <p className="text-sm sm:text-base text-slate-500 dark:text-slate-400 mt-1.5 font-medium leading-snug break-words">
-          Monitoreo predictivo y control de agua en tiempo real
+          {t('home.subtitle')}
         </p>
       </div>
 
@@ -161,17 +198,17 @@ export const PanelInicio = ({
           type="button"
           onClick={onNavigateToSystems}
           className="p-4 rounded-2xl bg-[#FFECE8] dark:bg-rose-950/30 border border-transparent dark:border-rose-900/30 flex flex-col items-center justify-center text-center gap-2.5 hover:shadow-md cursor-pointer transition min-w-0"
-          title="Toca para cambiar de vivienda o sistema"
+          title={t('home.switchSystem')}
         >
           <div className="w-11 h-11 rounded-full bg-white dark:bg-rose-900/50 text-[#FF5B22] flex items-center justify-center shadow-xs shrink-0">
             <HomeIcon className="w-5 h-5 fill-[#FF5B22]/15" />
           </div>
           <div className="w-full min-w-0 space-y-1">
             <h4 className="font-extrabold text-xs sm:text-sm text-slate-900 dark:text-slate-100 leading-snug break-words whitespace-normal">
-              Cambiar Sistema
+              {t('home.switchSystem')}
             </h4>
             <p className="text-xs text-[#FF5B22] dark:text-rose-400 font-bold leading-snug break-words whitespace-normal">
-              Cisterna {Math.round(cisternLevel * 100)}%
+              {t('home.cistern')} {Math.round(cisternLevel * 100)}%
             </p>
           </div>
         </motion.button>
@@ -181,12 +218,13 @@ export const PanelInicio = ({
           whileTap={{ scale: 0.96 }}
           type="button"
           onClick={handleTogglePump}
-          className={`p-4 rounded-2xl border flex flex-col items-center justify-center text-center gap-2.5 hover:shadow-md cursor-pointer transition min-w-0 ${
+          disabled={esp32Busy}
+          className={`p-4 rounded-2xl border flex flex-col items-center justify-center text-center gap-2.5 hover:shadow-md cursor-pointer transition min-w-0 disabled:opacity-70 ${
             pumpActive
               ? 'bg-[#FFF4E6] dark:bg-amber-950/30 border-transparent dark:border-amber-900/30'
               : 'bg-slate-100 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700/60'
           }`}
-          title="Toca para alternar la bomba presurizadora"
+          title={pumpActive ? t('home.turnOffPump') : t('home.turnOnPump')}
         >
           <div
             className={`w-11 h-11 rounded-full flex items-center justify-center shadow-xs shrink-0 ${
@@ -199,7 +237,7 @@ export const PanelInicio = ({
           </div>
           <div className="w-full min-w-0 space-y-1">
             <h4 className="font-extrabold text-xs sm:text-sm text-slate-900 dark:text-slate-100 leading-snug break-words whitespace-normal">
-              {pumpActive ? 'Apagar Bomba' : 'Encender Bomba'}
+              {pumpActive ? t('home.turnOffPump') : t('home.turnOnPump')}
             </h4>
             <p
               className={`text-xs font-bold leading-snug break-words whitespace-normal ${
@@ -208,7 +246,13 @@ export const PanelInicio = ({
                   : 'text-slate-500 dark:text-slate-400'
               }`}
             >
-              {pumpActive ? `${pressure.toFixed(1)} bar · Activa` : '0.0 bar · Reposo'}
+              {pumpActive
+                ? pressure !== null && typeof pressure === 'number'
+                  ? `${pressure.toFixed(1)} bar · ${t('home.active')}`
+                  : `${t('home.active')}${esp32Meta.pumpUptimeSec > 0 ? ` · ${esp32Meta.pumpUptimeSec}s` : ' · 12V'}`
+                : pressure !== null && typeof pressure === 'number'
+                ? `0.0 bar · ${t('home.idle')}`
+                : t('home.pump12vIdle')}
             </p>
           </div>
         </motion.button>
@@ -219,7 +263,7 @@ export const PanelInicio = ({
       {/* ============================================================== */}
       <div className="pt-2">
         <h3 className="font-black text-base sm:text-lg text-slate-900 dark:text-white mb-4">
-          Módulos de Gestión
+          {t('home.modules.title')}
         </h3>
 
         <div className="grid grid-cols-3 gap-3">
@@ -232,7 +276,7 @@ export const PanelInicio = ({
               <AlertTriangle className="w-6 h-6" />
             </div>
             <span className="text-xs sm:text-sm font-bold text-slate-700 dark:text-slate-200 leading-snug break-words whitespace-normal">
-              Incidencias
+              {t('home.modules.incidents')}
             </span>
           </div>
 
@@ -245,11 +289,11 @@ export const PanelInicio = ({
               <ShieldCheck className="w-6 h-6" />
             </div>
             <span className="text-xs sm:text-sm font-bold text-slate-700 dark:text-slate-200 leading-snug break-words whitespace-normal">
-              {isSimulatingLeak ? 'Probando...' : 'Fugas'}
+              {isSimulatingLeak ? t('home.modules.testing') : t('home.modules.leaks')}
             </span>
           </div>
 
-          {/* Módulo 3: Pipa */}
+          {/* Módulo 3: Servicios de Agua Potable */}
           <div
             onClick={onNavigateToServices}
             className="flex flex-col items-center text-center gap-2 cursor-pointer group"
@@ -257,8 +301,8 @@ export const PanelInicio = ({
             <div className="w-14 h-14 rounded-full bg-[#F3EDFF] dark:bg-purple-950/40 text-purple-600 flex items-center justify-center group-hover:scale-105 transition-transform shadow-xs">
               <Truck className="w-6 h-6" />
             </div>
-            <span className="text-xs sm:text-sm font-bold text-slate-700 dark:text-slate-200 leading-snug break-words whitespace-normal">
-              Pipa
+            <span className="text-[11px] sm:text-xs font-semibold text-center leading-tight max-w-[92px] text-slate-700 dark:text-slate-200 break-words whitespace-normal">
+              {t('home.modules.waterServices')}
             </span>
           </div>
         </div>
@@ -271,10 +315,14 @@ export const PanelInicio = ({
         <AnimacionNivelCisterna
           initialLevel={cisternLevel}
           capacity={cisternCapacity}
-          title={`Cisterna · ${activeSystem?.name || 'Residencia Central Admin'}`}
+          title={`${t('home.cistern')} · ${activeSystem?.name || 'Residencia Central Admin'}`}
         />
 
-        <AnimacionFlujoAgua initialFlowing={pumpActive} />
+        <AnimacionFlujoAgua
+          initialFlowing={pumpActive}
+          pressure={pressure}
+          flowRate={flowRate}
+        />
       </div>
     </div>
   );

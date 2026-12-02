@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import { useEffect } from 'react';
 import { CheckCircle2, AlertTriangle, AlertCircle, Info, X } from 'lucide-react';
 import { NordVisuallyHidden } from './NordVisuallyHidden';
 
@@ -41,7 +41,7 @@ export const NordToast = ({
 }) => {
   const cfg = VARIANT_CONFIGS[variant] || VARIANT_CONFIGS.info;
   const Icon = cfg.icon;
-  const effectiveDuration = 5000; // Cierre automático en 5 segundos
+  const effectiveDuration = duration || 5000;
 
   useEffect(() => {
     const timer = setTimeout(() => {

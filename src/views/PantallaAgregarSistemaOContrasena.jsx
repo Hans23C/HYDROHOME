@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
-import { Eye, EyeOff, Check, Delete, Home, Shield, Key, ArrowLeft, CheckCircle2 } from 'lucide-react';
+import { useState } from 'react';
+import { motion } from 'motion/react';
+import { Eye, EyeOff, Check, Delete, Home, Key } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 export const PantallaAgregarSistemaOContrasena = ({

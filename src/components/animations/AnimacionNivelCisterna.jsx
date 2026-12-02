@@ -1,33 +1,63 @@
-import React, { useRef, useEffect, useState } from 'react';
+import { useRef, useEffect, useState } from 'react';
 import { Droplet, ArrowUp, ArrowDown, RotateCcw } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
+import { useLanguage } from '../../context/LanguageContext';
 
 export const AnimacionNivelCisterna = ({ initialLevel = 0.68, capacity = 5000, title = 'Cisterna Principal' }) => {
-  const [level, setLevel] = useState(initialLevel);
+  const { notificacionesActivas, addToast, addNotification } = useAuth();
+  const { t } = useLanguage();
+  const [manualLevel, setManualLevel] = useState({ base: initialLevel, value: null });
+  const level =
+    manualLevel.base === initialLevel && manualLevel.value !== null
+      ? manualLevel.value
+      : initialLevel;
   const [isFilling, setIsFilling] = useState(false);
-
-  useEffect(() => {
-    setLevel(initialLevel);
-  }, [initialLevel]);
 
   const canvasRef = useRef(null);
   const animFrameRef = useRef(null);
+  const fillingTimeoutRef = useRef(null);
   const phaseRef = useRef({ wave: 0, bubble: 0 });
+
+  useEffect(() => {
+    return () => {
+      if (fillingTimeoutRef.current) clearTimeout(fillingTimeoutRef.current);
+    };
+  }, []);
 
   const animateToLevel = (newVal) => {
     const clamped = Math.max(0.1, Math.min(1.0, newVal));
     setIsFilling(clamped > level);
-    setLevel(clamped);
+    setManualLevel({ base: initialLevel, value: clamped });
 
+    if (fillingTimeoutRef.current) clearTimeout(fillingTimeoutRef.current);
     if (clamped > level) {
-      setTimeout(() => setIsFilling(false), 2000);
+      fillingTimeoutRef.current = setTimeout(() => setIsFilling(false), 2000);
+    }
+
+    // Alerta de nivel crítico controlada por el interruptor real de Notificaciones Push
+    if (clamped <= 0.25 && clamped < level && notificacionesActivas) {
+      const percent = Math.round(clamped * 100);
+      addToast?.({
+        title: t('notif.lowLevelTitle'),
+        message: t('notif.lowLevelMessage', { percent }),
+        variant: 'warning',
+        duration: 4500,
+        isAlert: true,
+      });
+      addNotification?.({
+        title: t('notif.lowLevelTitle'),
+        message: t('notif.lowLevelMessage', { percent }),
+        category: 'nivel',
+        type: 'warning',
+      });
     }
   };
 
   const getStatusInfo = (val) => {
-    if (val >= 0.70) return { text: 'Nivel Óptimo', color: '#10B981' };
-    if (val >= 0.40) return { text: 'Nivel Normal', color: '#0EA5E9' };
-    if (val >= 0.20) return { text: 'Nivel Medio', color: '#F59E0B' };
-    return { text: 'Nivel Crítico', color: '#EF4444' };
+    if (val >= 0.70) return { text: t('cistern.optimal'), color: '#10B981' };
+    if (val >= 0.40) return { text: t('cistern.normal'), color: '#0EA5E9' };
+    if (val >= 0.20) return { text: t('cistern.medium'), color: '#F59E0B' };
+    return { text: t('cistern.critical'), color: '#EF4444' };
   };
 
   const status = getStatusInfo(level);
@@ -182,7 +212,7 @@ export const AnimacionNivelCisterna = ({ initialLevel = 0.68, capacity = 5000, t
               {title}
             </h3>
             <p className="text-xs sm:text-sm font-semibold truncate mt-0.5" style={{ color: status.color }}>
-              {status.text} · {currentLiters} L de {capacity.toLocaleString()} L
+              {status.text} · {currentLiters} L {t('cistern.of')} {capacity.toLocaleString()} L
             </p>
           </div>
         </div>
@@ -205,20 +235,20 @@ export const AnimacionNivelCisterna = ({ initialLevel = 0.68, capacity = 5000, t
       {/* Controles rápidos de prueba espaciados */}
       <div className="pt-3 border-t border-slate-200 dark:border-sky-400/15 flex flex-wrap items-center justify-between gap-3">
         <span className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 font-semibold">
-          Simular nivel:
+          {t('cistern.simulate')}
         </span>
         <div className="flex items-center gap-2">
           <button
             onClick={() => animateToLevel(level + 0.15)}
             className="px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1.5 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500/25 transition cursor-pointer"
           >
-            <ArrowUp className="w-4 h-4" /> Llenar
+            <ArrowUp className="w-4 h-4" /> {t('cistern.fill')}
           </button>
           <button
             onClick={() => animateToLevel(level - 0.15)}
             className="px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1.5 bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 hover:bg-amber-500/25 transition cursor-pointer"
           >
-            <ArrowDown className="w-4 h-4" /> Vaciar
+            <ArrowDown className="w-4 h-4" /> {t('cistern.drain')}
           </button>
           <button
             onClick={() => animateToLevel(0.68)}

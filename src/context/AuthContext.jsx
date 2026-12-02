@@ -1,4 +1,27 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import {
+  getSavedEsp32Host,
+  saveEsp32Host,
+  getSavedEsp32Enabled,
+  saveEsp32Enabled,
+  fetchEsp32Status,
+  setEsp32Pump,
+  testEsp32PumpPulse,
+  triggerEsp32Welcome,
+} from '../services/esp32Service';
+
+const EMPTY_ESP32_DATA = {
+  mode: 'local',
+  pumpActive: false,
+  pressure: null,
+  flowRate: null,
+  level: null,
+  pumpUptimeSec: 0,
+  wifiRssi: null,
+  lcdEnabled: false,
+  deviceId: null,
+  ip: null,
+};
 
 const AuthContext = createContext();
 
@@ -228,6 +251,81 @@ export const AuthProvider = ({ children }) => {
 
   const activeSystem = userSystems.find((s) => s.id === activeSystemId) || userSystems[0];
 
+  // =========================================================================
+  // CONEXIÓN HARDWARE ESP32 POR IP LOCAL (COMPARTIDA ENTRE SISTEMAS E INICIO)
+  // =========================================================================
+  const activeEsp32Host = activeSystem?.esp32Ip ?? getSavedEsp32Host();
+  const activeEsp32Enabled =
+    typeof activeSystem?.esp32Enabled === 'boolean'
+      ? activeSystem.esp32Enabled
+      : getSavedEsp32Enabled();
+
+  const [esp32Online, setEsp32Online] = useState(false);
+  const [esp32Busy, setEsp32Busy] = useState(false);
+  const [esp32Data, setEsp32Data] = useState(EMPTY_ESP32_DATA);
+
+  const applyEsp32Telemetry = useCallback((data) => {
+    if (!data) return;
+    setEsp32Online(true);
+    setEsp32Data((prev) => ({
+      mode: data.mode || (data.simulated ? 'simulated' : 'real'),
+      pumpActive: typeof data.pumpActive === 'boolean' ? data.pumpActive : prev.pumpActive,
+      pressure:
+        data.pressure === null
+          ? null
+          : typeof data.pressure === 'number'
+          ? data.pressure
+          : prev.pressure,
+      flowRate:
+        data.flowRate === null
+          ? null
+          : typeof data.flowRate === 'number'
+          ? data.flowRate
+          : prev.flowRate,
+      level:
+        data.level === null
+          ? null
+          : typeof data.level === 'number'
+          ? data.level
+          : prev.level,
+      pumpUptimeSec: typeof data.pumpUptimeSec === 'number' ? data.pumpUptimeSec : 0,
+      wifiRssi: typeof data.wifiRssi === 'number' ? data.wifiRssi : null,
+      lcdEnabled: Boolean(data.lcdEnabled),
+      deviceId: data.deviceId || prev.deviceId,
+      ip: data.ip || prev.ip,
+    }));
+  }, []);
+
+  // Polling global de estado desde el ESP32 del sistema activo cada 2 segundos
+  const canPollEsp32 = Boolean(activeEsp32Enabled && activeEsp32Host?.trim());
+
+  useEffect(() => {
+    if (!canPollEsp32) {
+      return;
+    }
+
+    let cancelled = false;
+    const syncFromEsp32 = async () => {
+      try {
+        const data = await fetchEsp32Status(activeEsp32Host);
+        if (cancelled) return;
+        applyEsp32Telemetry(data);
+      } catch {
+        if (!cancelled) setEsp32Online(false);
+      }
+    };
+
+    syncFromEsp32();
+    const intervalId = setInterval(syncFromEsp32, 2000);
+    return () => {
+      cancelled = true;
+      clearInterval(intervalId);
+    };
+  }, [canPollEsp32, activeEsp32Host, applyEsp32Telemetry]);
+
+  const effectiveEsp32Online = canPollEsp32 ? esp32Online : false;
+  const effectiveEsp32Data = canPollEsp32 ? esp32Data : EMPTY_ESP32_DATA;
+
   // Sincronizar cambios de sistemas con la cuenta del usuario en `registeredAccounts`
   useEffect(() => {
     if (!user) return;
@@ -278,8 +376,25 @@ export const AuthProvider = ({ children }) => {
     });
   };
 
+  const [notificacionesActivas, setNotificacionesActivas] = useState(() => {
+    try {
+      const stored = localStorage.getItem('hydro_notifications_enabled');
+      if (stored !== null) return stored !== 'false';
+      const legacy = localStorage.getItem('hydro_sound_alerts');
+      return legacy !== 'false';
+    } catch {
+      return true;
+    }
+  });
+
   const [soundAlerts, setSoundAlerts] = useState(() => {
-    return localStorage.getItem('hydro_sound_alerts') !== 'false';
+    try {
+      const stored = localStorage.getItem('hydro_notifications_enabled');
+      if (stored !== null) return stored !== 'false';
+      return localStorage.getItem('hydro_sound_alerts') !== 'false';
+    } catch {
+      return true;
+    }
   });
 
   const [syncInterval, setSyncInterval] = useState(() => {
@@ -333,10 +448,23 @@ export const AuthProvider = ({ children }) => {
   }, [notifications]);
 
   // Alerta destacada para el banner flotante de 12 segundos
-  const [showNotificationBanner, setShowNotificationBanner] = useState(true);
+  const [showNotificationBanner, setShowNotificationBanner] = useState(() => notificacionesActivas);
 
   // Sistema de Toasts estilo Nordhealth
   const [toasts, setToasts] = useState([]);
+
+  const sendNativeNotification = (title, body) => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    if (Notification.permission !== 'granted') return;
+    try {
+      new Notification(title, {
+        body,
+        icon: '/assets/images/Logo_Hydro_home_clean.png',
+      });
+    } catch {
+      // Ignorar entornos móviles que bloquean el constructor Notification directo
+    }
+  };
 
   // =========================================================================
   // FUNCIONES DE CONTROL DE USUARIO & AUTENTICACIÓN
@@ -390,7 +518,7 @@ export const AuthProvider = ({ children }) => {
     localStorage.setItem('user_email', cleanEmail);
     localStorage.setItem('user_name', `${newAccount.firstName} ${newAccount.lastName}`.trim());
 
-    setUser({
+    const sessionUserObj = {
       token,
       id: newAccount.id,
       name: `${newAccount.firstName} ${newAccount.lastName}`.trim(),
@@ -402,11 +530,17 @@ export const AuthProvider = ({ children }) => {
       avatarStyle: newAccount.avatarStyle,
       avatarSeed: newAccount.avatarSeed,
       activeSystemId: newSystemId,
-    });
+    };
+
+    localStorage.setItem('hydro_session_user', JSON.stringify(sessionUserObj));
+    localStorage.setItem('hydro_app_stage', 'tabs');
+    setUser(sessionUserObj);
 
     setUserSystems([newSystem]);
     setActiveSystemId(newSystemId);
-    setShowNotificationBanner(true);
+    if (notificacionesActivas) {
+      setShowNotificationBanner(true);
+    }
 
     addToast({
       title: '¡Cuenta Creada Exitosamente!',
@@ -455,7 +589,7 @@ export const AuthProvider = ({ children }) => {
 
     // REGLA CLAVE: Si hay notificaciones que no fueron atendidas/vistas, se vuelven a mostrar por 12s
     const hasUnseenNotifs = notifications.some((n) => n.unseen);
-    if (hasUnseenNotifs) {
+    if (hasUnseenNotifs && notificacionesActivas) {
       setShowNotificationBanner(true);
     }
 
@@ -478,7 +612,7 @@ export const AuthProvider = ({ children }) => {
     setUser(null);
 
     const hasUnseen = notifications.some((n) => n.unseen);
-    if (hasUnseen) {
+    if (hasUnseen && notificacionesActivas) {
       setShowNotificationBanner(true);
     }
   };
@@ -487,10 +621,24 @@ export const AuthProvider = ({ children }) => {
   // GESTIÓN MULTISISTEMA (Viviendas múltiples bajo la misma cuenta)
   // =========================================================================
 
+  const syncSessionActiveSystem = (nextSystemId) => {
+    setUser((prev) => {
+      if (!prev) return prev;
+      const updated = { ...prev, activeSystemId: nextSystemId };
+      try {
+        localStorage.setItem('hydro_session_user', JSON.stringify(updated));
+      } catch {
+        // Ignorar error de almacenamiento
+      }
+      return updated;
+    });
+  };
+
   const switchSystem = (systemId) => {
     const target = userSystems.find((s) => s.id === systemId);
     if (target) {
       setActiveSystemId(systemId);
+      syncSessionActiveSystem(systemId);
       addToast({
         title: 'Sistema Conectado',
         message: `Ahora estás monitoreando: ${target.name}`,
@@ -500,32 +648,85 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  const linkNewSystem = ({ name, address, capacity = 5000, deviceId, silent = false }) => {
+  const linkNewSystem = ({
+    name,
+    address,
+    estado = '',
+    municipio = '',
+    codigoPostal = '',
+    capacity = 5000,
+    deviceId,
+    esp32Ip = '',
+    esp32Enabled = false,
+    esp32Telemetry = null,
+    category = 'personal',
+    silent = false,
+  }) => {
+    const cleanIp = String(esp32Ip || '').trim();
+    const cleanAddress = String(address || '').trim() || 'Ubicación registrada';
+    const cleanEstado = String(estado || '').trim();
+    const cleanMunicipio = String(municipio || '').trim();
+    const cleanCp = String(codigoPostal || '').trim();
     const newSysId = `sys-${Date.now()}`;
     const newSystem = {
       id: newSysId,
       name: name.trim() || `Vivienda ${userSystems.length + 1}`,
-      address: address?.trim() || 'Ubicación registrada',
+      address: cleanAddress,
+      direccion: cleanAddress,
+      estado: cleanEstado,
+      municipio: cleanMunicipio,
+      codigoPostal: cleanCp,
       capacity: Number(capacity) || 5000,
-      level: 0.75,
-      pumpActive: true,
+      category,
+      level: typeof esp32Telemetry?.level === 'number' ? esp32Telemetry.level : 0.75,
+      pumpActive: typeof esp32Telemetry?.pumpActive === 'boolean' ? esp32Telemetry.pumpActive : true,
       pumpMode: 'auto',
-      pressure: 3.1,
-      flowRate: 0.0,
+      pressure: typeof esp32Telemetry?.pressure === 'number' ? esp32Telemetry.pressure : 3.1,
+      flowRate: typeof esp32Telemetry?.flowRate === 'number' ? esp32Telemetry.flowRate : 0.0,
       valveOpen: true,
       dailyConsumption: 65,
       leakDetected: false,
-      deviceId: deviceId?.trim() || `ESP32-HYDRO-${Math.floor(1000 + Math.random() * 9000)}`,
+      deviceId:
+        deviceId?.trim() ||
+        esp32Telemetry?.deviceId ||
+        (cleanIp ? `ESP32-${cleanIp}` : `ESP32-HYDRO-${Math.floor(1000 + Math.random() * 9000)}`),
+      esp32Ip: cleanIp || getSavedEsp32Host(),
+      esp32Enabled: Boolean(esp32Enabled && cleanIp),
       status: 'online',
       isPrimary: false,
     };
 
+    try {
+      localStorage.setItem('hydro_direccion_entrega', cleanAddress);
+      localStorage.setItem(
+        'hydro_ubicacion_entrega',
+        JSON.stringify({
+          direccion: cleanAddress,
+          estado: cleanEstado,
+          municipio: cleanMunicipio,
+          codigoPostal: cleanCp,
+        })
+      );
+    } catch {
+      // Ignorar error de almacenamiento
+    }
+
+    if (cleanIp) {
+      saveEsp32Host(cleanIp);
+      saveEsp32Enabled(Boolean(esp32Enabled));
+    }
+
+    if (esp32Telemetry && esp32Enabled) {
+      applyEsp32Telemetry(esp32Telemetry);
+    }
+
     setUserSystems((prev) => [...prev, newSystem]);
     setActiveSystemId(newSysId);
+    syncSessionActiveSystem(newSysId);
 
     addNotification({
       title: `Nuevo Sistema Enlazado: ${newSystem.name}`,
-      message: `Kit ESP32 (${newSystem.deviceId}) sincronizado con éxito.`,
+      message: `Kit ESP32 (${cleanIp || newSystem.deviceId}) sincronizado con éxito.`,
       category: 'nivel',
       type: 'success',
       systemName: newSystem.name,
@@ -539,6 +740,195 @@ export const AuthProvider = ({ children }) => {
         duration: 5000,
       });
     }
+
+    return newSystem;
+  };
+
+  const updateSystemEsp32Ip = (systemId, rawHost) => {
+    const cleanHost = String(rawHost || '').trim();
+    setUserSystems((prev) =>
+      prev.map((sys) =>
+        sys.id === systemId ? { ...sys, esp32Ip: cleanHost } : sys
+      )
+    );
+    if (systemId === activeSystem?.id && cleanHost) {
+      saveEsp32Host(cleanHost);
+    }
+  };
+
+  const connectSystemEsp32 = async (systemId, rawHost) => {
+    const targetId = systemId || activeSystem?.id;
+    const cleanHost = String(rawHost ?? activeEsp32Host ?? '').trim();
+
+    if (!cleanHost) {
+      addToast({
+        title: 'IP requerida',
+        message: 'Escribe la IP del ESP32 (ej. 192.168.1.50 o hydrohome.local).',
+        variant: 'warning',
+        duration: 3500,
+        force: true,
+      });
+      return { ok: false };
+    }
+
+    saveEsp32Host(cleanHost);
+    setEsp32Busy(true);
+    try {
+      const data = await fetchEsp32Status(cleanHost);
+      saveEsp32Enabled(true);
+      setUserSystems((prev) =>
+        prev.map((sys) =>
+          sys.id === targetId
+            ? {
+                ...sys,
+                esp32Ip: cleanHost,
+                esp32Enabled: true,
+                deviceId: data.deviceId || sys.deviceId,
+              }
+            : sys
+        )
+      );
+      if (targetId && targetId !== activeSystemId) {
+        setActiveSystemId(targetId);
+        syncSessionActiveSystem(targetId);
+      }
+      applyEsp32Telemetry(data);
+
+      addToast({
+        title: 'ESP32 Conectado',
+        message: `Enlazado con ${data.deviceId || 'HydroHome ESP32'} (${data.ip || cleanHost}).`,
+        variant: 'success',
+        duration: 4000,
+        force: true,
+      });
+      return { ok: true, data };
+    } catch {
+      saveEsp32Enabled(false);
+      setUserSystems((prev) =>
+        prev.map((sys) =>
+          sys.id === targetId
+            ? { ...sys, esp32Ip: cleanHost, esp32Enabled: false }
+            : sys
+        )
+      );
+      setEsp32Online(false);
+      addToast({
+        title: 'No se pudo conectar al ESP32',
+        message: `Verifica que el ESP32 y tu dispositivo estén en el mismo Wi-Fi (${cleanHost}).`,
+        variant: 'warning',
+        duration: 4500,
+        force: true,
+      });
+      return { ok: false };
+    } finally {
+      setEsp32Busy(false);
+    }
+  };
+
+  const disconnectSystemEsp32 = (systemId) => {
+    const targetId = systemId || activeSystem?.id;
+    saveEsp32Enabled(false);
+    setUserSystems((prev) =>
+      prev.map((sys) =>
+        sys.id === targetId ? { ...sys, esp32Enabled: false } : sys
+      )
+    );
+    setEsp32Online(false);
+    setEsp32Data(EMPTY_ESP32_DATA);
+    addToast({
+      title: 'ESP32 Desconectado',
+      message: 'La app volvió al modo de demostración local.',
+      variant: 'info',
+      duration: 3000,
+      force: true,
+    });
+  };
+
+  const setActiveEsp32Pump = async (nextState) => {
+    if (!activeEsp32Enabled || !activeEsp32Host?.trim()) return { ok: false };
+    setEsp32Busy(true);
+    try {
+      const data = await setEsp32Pump(activeEsp32Host, nextState);
+      applyEsp32Telemetry(data);
+      const confirmedState = typeof data.pumpActive === 'boolean' ? data.pumpActive : nextState;
+
+      if (activeSystem?.id) {
+        togglePump(activeSystem.id, confirmedState ? 'auto' : 'off');
+      }
+
+      addToast({
+        title: confirmedState ? 'Bomba 12V Encendida' : 'Bomba 12V Apagada',
+        message: confirmedState
+          ? data.pressure !== null && typeof data.pressure === 'number'
+            ? `Relay activado · Presión ${data.pressure.toFixed(1)} bar.`
+            : 'Relay 12V activado desde la app.'
+          : 'Relay desactivado · Bomba en reposo.',
+        variant: confirmedState ? 'info' : 'warning',
+        duration: 3500,
+      });
+      return { ok: true, data };
+    } catch {
+      setEsp32Online(false);
+      addToast({
+        title: 'Error de conexión ESP32',
+        message: 'No se pudo cambiar el estado del relay. Revisa la red Wi-Fi.',
+        variant: 'warning',
+        duration: 4000,
+        force: true,
+      });
+      return { ok: false };
+    } finally {
+      setEsp32Busy(false);
+    }
+  };
+
+  const pulseActiveEsp32Pump = async () => {
+    if (!activeEsp32Enabled || !activeEsp32Host?.trim() || esp32Busy) return;
+    setEsp32Busy(true);
+    try {
+      const data = await testEsp32PumpPulse(activeEsp32Host, 3000);
+      applyEsp32Telemetry(data);
+      addToast({
+        title: 'Pulso de prueba 3s iniciado',
+        message: 'Relay 12V activado por 3 segundos. Se apagará automáticamente.',
+        variant: 'info',
+        duration: 3500,
+        force: true,
+      });
+    } catch {
+      setEsp32Online(false);
+      addToast({
+        title: 'Error al enviar pulso',
+        message: 'No hubo respuesta del ESP32. Revisa la conexión Wi-Fi.',
+        variant: 'warning',
+        duration: 3500,
+        force: true,
+      });
+    } finally {
+      setEsp32Busy(false);
+    }
+  };
+
+  const sendActiveEsp32WelcomeLcd = async () => {
+    if (!activeEsp32Enabled || !activeEsp32Host?.trim()) return;
+    try {
+      await triggerEsp32Welcome(activeEsp32Host);
+      addToast({
+        title: 'Mensaje enviado al LCD',
+        message: 'Mostrando "Bienvenidos A HYDROHOME" en la pantalla.',
+        variant: 'info',
+        duration: 3000,
+        force: true,
+      });
+    } catch {
+      addToast({
+        title: 'Sin respuesta del ESP32',
+        message: 'No se pudo actualizar el LCD.',
+        variant: 'warning',
+        duration: 3000,
+        force: true,
+      });
+    }
   };
 
   const unlinkSystem = (systemId) => {
@@ -548,6 +938,7 @@ export const AuthProvider = ({ children }) => {
     const remaining = userSystems.filter((s) => s.id !== systemId);
     setUserSystems(remaining);
     setActiveSystemId(remaining[0].id);
+    syncSessionActiveSystem(remaining[0].id);
 
     addToast({
       title: 'Sistema Desvinculado',
@@ -623,22 +1014,41 @@ export const AuthProvider = ({ children }) => {
       systemName: systemName || activeSystem?.name || 'Casa Principal',
     };
     setNotifications((prev) => [newNotif, ...prev]);
-    setShowNotificationBanner(true);
+
+    if (notificacionesActivas) {
+      setShowNotificationBanner(true);
+      sendNativeNotification(title, message);
+    }
   };
 
   const removeNotification = (id) => {
     setNotifications((prev) => prev.filter((n) => n.id !== id));
   };
 
-  const markNotificationsAsSeen = () => {
-    setNotifications((prev) => prev.map((n) => ({ ...n, unseen: false })));
-  };
+  const markNotificationsAsSeen = useCallback(() => {
+    setNotifications((prev) => {
+      if (!prev.some((n) => n.unseen)) return prev;
+      return prev.map((n) => (n.unseen ? { ...n, unseen: false } : n));
+    });
+  }, []);
 
-  const dismissNotificationBanner = () => {
+  const dismissNotificationBanner = useCallback(() => {
     setShowNotificationBanner(false);
-  };
+  }, []);
 
-  const addToast = ({ title, message, variant = 'info', actionText, onAction, duration = 5000 }) => {
+  const addToast = ({
+    title,
+    message,
+    variant = 'info',
+    actionText,
+    onAction,
+    duration = 5000,
+    isAlert = false,
+    force = false,
+  }) => {
+    if (isAlert && !notificacionesActivas && !force) {
+      return;
+    }
     const id = `toast-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`;
     const newToast = { id, title, message, variant, actionText, onAction, duration };
     setToasts((prev) => [...prev, newToast]);
@@ -650,7 +1060,8 @@ export const AuthProvider = ({ children }) => {
 
   const updateAvatar = (style, seed) => {
     if (!user) return;
-    setUser((prev) => ({ ...prev, avatarStyle: style, avatarSeed: seed }));
+    const updatedUser = { ...user, avatarStyle: style, avatarSeed: seed };
+    setUser(updatedUser);
     setRegisteredAccounts((prev) =>
       prev.map((acc) => {
         if (acc.email.toLowerCase() === user.email.toLowerCase()) {
@@ -659,6 +1070,11 @@ export const AuthProvider = ({ children }) => {
         return acc;
       })
     );
+    try {
+      localStorage.setItem('hydro_session_user', JSON.stringify(updatedUser));
+    } catch {
+      // Ignorar error de almacenamiento
+    }
   };
 
   const updateUserProfile = (profileData) => {
@@ -675,12 +1091,69 @@ export const AuthProvider = ({ children }) => {
     );
     try {
       localStorage.setItem('hydro_session_user', JSON.stringify(updated));
-    } catch (_) {}
+      if (updated.email) localStorage.setItem('user_email', updated.email);
+      if (updated.name) localStorage.setItem('user_name', updated.name);
+    } catch {
+      // Ignorar error de almacenamiento
+    }
+  };
+
+  const toggleNotificacionesActivas = async (enabled, feedback = {}) => {
+    const nextValue = Boolean(enabled);
+    setNotificacionesActivas(nextValue);
+    setSoundAlerts(nextValue);
+
+    try {
+      localStorage.setItem('hydro_notifications_enabled', String(nextValue));
+      localStorage.setItem('hydro_sound_alerts', String(nextValue));
+    } catch {
+      // Ignorar error de almacenamiento
+    }
+
+    if (nextValue) {
+      if (typeof window !== 'undefined' && 'Notification' in window) {
+        try {
+          let permission = Notification.permission;
+          if (permission === 'default') {
+            permission = await Notification.requestPermission();
+          }
+          if (permission === 'granted') {
+            sendNativeNotification(
+              'Hydro Home',
+              feedback.nativeBody ||
+                'Alertas de nivel bajo de cisterna y detección de fugas activadas.'
+            );
+          }
+        } catch {
+          // Ignorar si el navegador bloquea la solicitud de permisos
+        }
+      }
+
+      addToast({
+        title: feedback.enabledTitle || 'Notificaciones activadas',
+        message:
+          feedback.enabledMessage ||
+          'Notificaciones activadas: recibirás alertas de nivel bajo y fugas',
+        variant: 'success',
+        duration: 3800,
+        force: true,
+      });
+    } else {
+      setShowNotificationBanner(false);
+      addToast({
+        title: feedback.disabledTitle || 'Notificaciones desactivadas',
+        message:
+          feedback.disabledMessage ||
+          'Notificaciones desactivadas: alertas silenciadas',
+        variant: 'info',
+        duration: 3500,
+        force: true,
+      });
+    }
   };
 
   const updateSoundAlerts = (enabled) => {
-    setSoundAlerts(enabled);
-    localStorage.setItem('hydro_sound_alerts', enabled.toString());
+    toggleNotificacionesActivas(enabled);
   };
 
   const updateSyncInterval = (interval) => {
@@ -698,6 +1171,17 @@ export const AuthProvider = ({ children }) => {
         switchSystem,
         linkNewSystem,
         unlinkSystem,
+        updateSystemEsp32Ip,
+        connectSystemEsp32,
+        disconnectSystemEsp32,
+        setActiveEsp32Pump,
+        pulseActiveEsp32Pump,
+        sendActiveEsp32WelcomeLcd,
+        activeEsp32Host,
+        activeEsp32Enabled,
+        esp32Online: effectiveEsp32Online,
+        esp32Busy,
+        esp32Data: effectiveEsp32Data,
         togglePump,
         toggleGeneralValve,
         updateSystemLevel,
@@ -709,6 +1193,9 @@ export const AuthProvider = ({ children }) => {
         toggleTheme,
         viewMode,
         toggleViewMode,
+        notificacionesActivas,
+        toggleNotificacionesActivas,
+        sendNativeNotification,
         soundAlerts,
         updateSoundAlerts,
         syncInterval,

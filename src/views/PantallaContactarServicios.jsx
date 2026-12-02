@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Zap,
@@ -19,10 +19,37 @@ import {
   ShieldCheck,
   Star,
   MessageCircle,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useLanguage } from '../context/LanguageContext';
 
 const DIRECCION_STORAGE_KEY = 'hydro_direccion_entrega';
+const UBICACION_STORAGE_KEY = 'hydro_ubicacion_entrega';
+
+const leerUbicacionGuardada = () => {
+  try {
+    const raw = localStorage.getItem(UBICACION_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return {
+        direccion: String(parsed?.direccion || localStorage.getItem(DIRECCION_STORAGE_KEY) || ''),
+        municipio: String(parsed?.municipio || ''),
+        estado: String(parsed?.estado || ''),
+        codigoPostal: String(parsed?.codigoPostal || ''),
+      };
+    }
+    return {
+      direccion: localStorage.getItem(DIRECCION_STORAGE_KEY) || '',
+      municipio: '',
+      estado: '',
+      codigoPostal: '',
+    };
+  } catch {
+    return { direccion: '', municipio: '', estado: '', codigoPostal: '' };
+  }
+};
 
 const CUPONES_DISPONIBLES = [
   {
@@ -176,7 +203,7 @@ const IlustracionPipaAzul = () => (
     viewBox="0 0 120 72"
     fill="none"
     xmlns="http://www.w3.org/2000/svg"
-    className="w-20 sm:w-24 h-14 sm:h-16 shrink-0 drop-shadow-md select-none"
+    className="w-20 sm:w-24 h-14 sm:h-16 shrink-0 select-none"
     aria-hidden="true"
   >
     {/* Chasis base */}
@@ -221,24 +248,141 @@ const IlustracionPipaAzul = () => (
   </svg>
 );
 
+// Hook limpio de drag-to-scroll con ratón para carruseles horizontales (sin interferir con gestos táctiles ni scroll vertical)
+const useHorizontalDragScroll = (containerRef, onDragEnd) => {
+  const dragState = useRef({
+    isDown: false,
+    hasDragged: false,
+    startX: 0,
+    startScrollLeft: 0,
+  });
+  const [isDragging, setIsDragging] = useState(false);
+
+  const onMouseDown = useCallback(
+    (e) => {
+      if (e.button !== 0) return;
+      const el = containerRef.current;
+      if (!el) return;
+      dragState.current = {
+        isDown: true,
+        hasDragged: false,
+        startX: e.clientX,
+        startScrollLeft: el.scrollLeft,
+      };
+    },
+    [containerRef]
+  );
+
+  const onMouseMove = useCallback(
+    (e) => {
+      const state = dragState.current;
+      if (!state.isDown) return;
+      const el = containerRef.current;
+      if (!el) return;
+
+      const dx = e.clientX - state.startX;
+      if (!state.hasDragged && Math.abs(dx) > 6) {
+        state.hasDragged = true;
+        setIsDragging(true);
+        el.style.scrollSnapType = 'none';
+        el.style.scrollBehavior = 'auto';
+      }
+
+      if (state.hasDragged) {
+        el.scrollLeft = state.startScrollLeft - dx;
+      }
+    },
+    [containerRef]
+  );
+
+  const endDrag = useCallback(() => {
+    const state = dragState.current;
+    if (!state.isDown) return;
+    const wasDragged = state.hasDragged;
+    state.isDown = false;
+
+    const el = containerRef.current;
+    if (el && wasDragged) {
+      el.style.scrollSnapType = '';
+      el.style.scrollBehavior = '';
+      onDragEnd?.(el);
+    }
+
+    setIsDragging(false);
+
+    if (wasDragged) {
+      requestAnimationFrame(() => {
+        dragState.current.hasDragged = false;
+      });
+    }
+  }, [containerRef, onDragEnd]);
+
+  const onClickCapture = useCallback((e) => {
+    if (dragState.current.hasDragged) {
+      e.preventDefault();
+      e.stopPropagation();
+      dragState.current.hasDragged = false;
+    }
+  }, []);
+
+  const onDragStart = useCallback((e) => {
+    e.preventDefault();
+  }, []);
+
+  return {
+    isDragging,
+    dragHandlers: {
+      onMouseDown,
+      onMouseMove,
+      onMouseUp: endDrag,
+      onMouseLeave: endDrag,
+      onClickCapture,
+      onDragStart,
+    },
+  };
+};
+
 export const PantallaContactarServicios = () => {
-  const { addToast } = useAuth();
+  const { activeSystem, addToast } = useAuth();
+  const { t } = useLanguage();
   const [copiedCode, setCopiedCode] = useState(null);
   const [activeServicioIdx, setActiveServicioIdx] = useState(0);
+  const scrollContainerRef = useRef(null);
+  const descuentosScrollRef = useRef(null);
   const serviciosScrollRef = useRef(null);
   const direccionInputRef = useRef(null);
+  const copyTimeoutRef = useRef(null);
+
+  // Garantizar que la vista inicie desde la parte superior sin cortar "Descuentos"
+  useEffect(() => {
+    if (scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTop = 0;
+    }
+    return () => {
+      if (copyTimeoutRef.current) clearTimeout(copyTimeoutRef.current);
+    };
+  }, []);
 
   // Proveedor activo vinculado al carrusel de Servicios de Agua Potable
   const proveedorActivo =
     SERVICIOS_AGUA_POTABLE[activeServicioIdx] || SERVICIOS_AGUA_POTABLE[0];
 
-  // Dirección de entrega persistente en localStorage
+  // Ubicación de entrega completa (vinculada al sistema activo + persistente en localStorage)
   const [direccionEntrega, setDireccionEntrega] = useState(() => {
-    try {
-      return localStorage.getItem(DIRECCION_STORAGE_KEY) || '';
-    } catch {
-      return '';
-    }
+    const saved = leerUbicacionGuardada();
+    return activeSystem?.direccion || activeSystem?.address || saved.direccion;
+  });
+  const [municipioEntrega, setMunicipioEntrega] = useState(() => {
+    const saved = leerUbicacionGuardada();
+    return activeSystem?.municipio || saved.municipio;
+  });
+  const [estadoEntrega, setEstadoEntrega] = useState(() => {
+    const saved = leerUbicacionGuardada();
+    return activeSystem?.estado || saved.estado;
+  });
+  const [cpEntrega, setCpEntrega] = useState(() => {
+    const saved = leerUbicacionGuardada();
+    return activeSystem?.codigoPostal || saved.codigoPostal;
   });
   const [errorDireccion, setErrorDireccion] = useState('');
 
@@ -254,9 +398,18 @@ export const PantallaContactarServicios = () => {
     }
   };
 
-  const guardarDireccionPersistente = (valor) => {
+  const guardarUbicacionPersistente = (datos) => {
     try {
-      localStorage.setItem(DIRECCION_STORAGE_KEY, valor);
+      localStorage.setItem(DIRECCION_STORAGE_KEY, datos.direccion || '');
+      localStorage.setItem(
+        UBICACION_STORAGE_KEY,
+        JSON.stringify({
+          direccion: datos.direccion || '',
+          municipio: datos.municipio || '',
+          estado: datos.estado || '',
+          codigoPostal: datos.codigoPostal || '',
+        })
+      );
     } catch {
       // Ignorar error de almacenamiento
     }
@@ -265,16 +418,55 @@ export const PantallaContactarServicios = () => {
   const handleDireccionChange = (e) => {
     const valor = e.target.value;
     setDireccionEntrega(valor);
-    guardarDireccionPersistente(valor);
+    guardarUbicacionPersistente({
+      direccion: valor,
+      municipio: municipioEntrega,
+      estado: estadoEntrega,
+      codigoPostal: cpEntrega,
+    });
     if (errorDireccion && valor.trim()) {
       setErrorDireccion('');
     }
   };
 
+  const handleMunicipioChange = (e) => {
+    const valor = e.target.value;
+    setMunicipioEntrega(valor);
+    guardarUbicacionPersistente({
+      direccion: direccionEntrega,
+      municipio: valor,
+      estado: estadoEntrega,
+      codigoPostal: cpEntrega,
+    });
+  };
+
+  const handleEstadoChange = (e) => {
+    const valor = e.target.value;
+    setEstadoEntrega(valor);
+    guardarUbicacionPersistente({
+      direccion: direccionEntrega,
+      municipio: municipioEntrega,
+      estado: valor,
+      codigoPostal: cpEntrega,
+    });
+  };
+
+  const handleCpChange = (e) => {
+    const valor = e.target.value.replace(/\D/g, '').slice(0, 5);
+    setCpEntrega(valor);
+    guardarUbicacionPersistente({
+      direccion: direccionEntrega,
+      municipio: municipioEntrega,
+      estado: estadoEntrega,
+      codigoPostal: valor,
+    });
+  };
+
   const handleCopyCoupon = (code) => {
     copiarAlPortapapeles(code);
     setCopiedCode(code);
-    setTimeout(() => {
+    if (copyTimeoutRef.current) clearTimeout(copyTimeoutRef.current);
+    copyTimeoutRef.current = setTimeout(() => {
       setCopiedCode((prev) => (prev === code ? null : prev));
     }, 2400);
 
@@ -286,25 +478,73 @@ export const PantallaContactarServicios = () => {
     });
   };
 
-  const handleServiciosScroll = () => {
-    const el = serviciosScrollRef.current;
-    if (!el || el.clientWidth === 0) return;
-    const step = el.clientWidth + 12; // ancho tarjeta (100%) + gap-3 (12px)
-    const idx = Math.round(el.scrollLeft / step);
-    const clamped = Math.max(0, Math.min(SERVICIOS_AGUA_POTABLE.length - 1, idx));
-    setActiveServicioIdx(clamped);
-  };
+  const getClosestServicioIdx = useCallback((el) => {
+    if (!el || el.children.length === 0) return 0;
+    const center = el.scrollLeft + el.clientWidth / 2;
+    let closestIdx = 0;
+    let minDist = Infinity;
 
-  const scrollToServicio = (idx) => {
+    for (let i = 0; i < el.children.length; i++) {
+      const child = el.children[i];
+      const childCenter = child.offsetLeft + child.offsetWidth / 2;
+      const dist = Math.abs(center - childCenter);
+      if (dist < minDist) {
+        minDist = dist;
+        closestIdx = i;
+      }
+    }
+
+    return closestIdx;
+  }, []);
+
+  const handleServiciosScroll = useCallback(() => {
+    const el = serviciosScrollRef.current;
+    if (!el) return;
+    const closest = getClosestServicioIdx(el);
+    setActiveServicioIdx((prev) => (prev === closest ? prev : closest));
+  }, [getClosestServicioIdx]);
+
+  const scrollToServicio = useCallback((idx) => {
+    const clamped = Math.max(0, Math.min(SERVICIOS_AGUA_POTABLE.length - 1, idx));
     const el = serviciosScrollRef.current;
     if (el) {
-      const step = el.clientWidth + 12;
-      el.scrollTo({ left: idx * step, behavior: 'smooth' });
+      const card = el.children[clamped];
+      if (card) {
+        const targetLeft = card.offsetLeft - (el.clientWidth - card.offsetWidth) / 2;
+        el.scrollTo({ left: Math.max(0, targetLeft), behavior: 'smooth' });
+      }
     }
-    setActiveServicioIdx(idx);
-  };
+    setActiveServicioIdx(clamped);
+  }, []);
+
+  const scrollDescuentosBy = useCallback((direction) => {
+    const el = descuentosScrollRef.current;
+    if (!el) return;
+    const firstCard = el.children[0];
+    const step = firstCard ? firstCard.offsetWidth + 12 : Math.round(el.clientWidth * 0.85);
+    el.scrollBy({ left: direction * step, behavior: 'smooth' });
+  }, []);
+
+  const handleServiciosDragEnd = useCallback(
+    (el) => {
+      const closest = getClosestServicioIdx(el);
+      scrollToServicio(closest);
+    },
+    [getClosestServicioIdx, scrollToServicio]
+  );
+
+  const descuentosDrag = useHorizontalDragScroll(descuentosScrollRef);
+  const serviciosDrag = useHorizontalDragScroll(serviciosScrollRef, handleServiciosDragEnd);
 
   const handleOpenSolicitar = (tarifa) => {
+    const saved = leerUbicacionGuardada();
+    setDireccionEntrega(
+      activeSystem?.direccion || activeSystem?.address || saved.direccion || ''
+    );
+    setMunicipioEntrega(activeSystem?.municipio || saved.municipio || '');
+    setEstadoEntrega(activeSystem?.estado || saved.estado || '');
+    setCpEntrega(activeSystem?.codigoPostal || saved.codigoPostal || '');
+
     setTarifaSeleccionada(tarifa);
     setErrorCupon('');
     setErrorDireccion('');
@@ -355,13 +595,22 @@ export const PantallaContactarServicios = () => {
     if (!tarifaSeleccionada) return;
 
     const direccionLimpia = direccionEntrega.trim();
+    const municipioLimpio = municipioEntrega.trim();
+    const estadoLimpio = estadoEntrega.trim();
+    const cpLimpio = cpEntrega.replace(/\D/g, '').slice(0, 5);
+
     if (!direccionLimpia) {
       setErrorDireccion('Ingresa tu dirección de entrega para enviar la solicitud');
       direccionInputRef.current?.focus();
       return;
     }
 
-    guardarDireccionPersistente(direccionLimpia);
+    guardarUbicacionPersistente({
+      direccion: direccionLimpia,
+      municipio: municipioLimpio,
+      estado: estadoLimpio,
+      codigoPostal: cpLimpio,
+    });
 
     const soloDigitos = proveedorActivo.telefono.replace(/\D/g, '');
     const telefonoWhatsApp = soloDigitos.startsWith('52')
@@ -372,11 +621,20 @@ export const PantallaContactarServicios = () => {
       ? `\n- Cupón de descuento aplicado: ${cuponAplicado.code}`
       : '';
 
+    const lineasUbicacion = [
+      `- Dirección de entrega: ${direccionLimpia}`,
+      municipioLimpio ? `- Municipio o Alcaldía: ${municipioLimpio}` : null,
+      estadoLimpio ? `- Estado: ${estadoLimpio}` : null,
+      cpLimpio ? `- Código Postal: ${cpLimpio}` : null,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
     const mensajeWhatsApp =
       `Hola ${proveedorActivo.nombre}, buen día.\n\n` +
       `Me gustaría solicitar un servicio de agua potable a través de Hydro Home con los siguientes datos:\n\n` +
       `- Servicio: Pipa ${tarifaSeleccionada.categoria} (${tarifaSeleccionada.capacidad})\n` +
-      `- Dirección de entrega: ${direccionLimpia}` +
+      `${lineasUbicacion}` +
       `${lineaCupon}\n\n` +
       `Quedo atento a su confirmación y horario estimado de entrega. Muchas gracias.`;
 
@@ -396,54 +654,81 @@ export const PantallaContactarServicios = () => {
   const telefonoActivoLimpio = proveedorActivo.telefono.replace(/\D/g, '');
 
   return (
-    <div className="flex-1 w-full min-w-0 flex flex-col bg-white dark:bg-[#0B1726] rounded-t-[36px] px-4 sm:px-6 pt-6 pb-24 shadow-xl transition-colors overscroll-y-none overflow-x-hidden">
+    <div
+      ref={scrollContainerRef}
+      className="flex-1 min-h-0 w-full min-w-0 overflow-y-auto overflow-x-hidden pb-24 overscroll-y-none bg-white dark:bg-[#0B1726] rounded-t-[36px] px-4 sm:px-6 pt-6 transition-colors no-scrollbar"
+    >
       {/* ================================================================= */}
-      {/* SECCIÓN 1: DESCUENTOS (CARRUSEL HORIZONTAL RESPONSIVO)            */}
+      {/* SECCIÓN 1: DESCUENTOS (CARRUSEL HORIZONTAL FLUIDO 60 FPS)         */}
       {/* ================================================================= */}
       <section aria-labelledby="titulo-descuentos" className="w-full min-w-0">
-        <h2
-          id="titulo-descuentos"
-          className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white mb-3"
-        >
-          Descuentos
-        </h2>
+        <div className="flex items-center justify-between gap-2 mb-3">
+          <h2
+            id="titulo-descuentos"
+            className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white"
+          >
+            {t('services.discounts')}
+          </h2>
 
-        <div className="flex gap-3 overflow-x-auto pb-2 snap-x snap-mandatory no-scrollbar w-full min-w-0">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => scrollDescuentosBy(-1)}
+              aria-label={t('services.prevCoupon')}
+              className="w-7 h-7 rounded-full bg-slate-100 dark:bg-slate-800/90 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 flex items-center justify-center transition-colors cursor-pointer"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollDescuentosBy(1)}
+              aria-label={t('services.nextCoupon')}
+              className="w-7 h-7 rounded-full bg-slate-100 dark:bg-slate-800/90 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 flex items-center justify-center transition-colors cursor-pointer"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        <div
+          ref={descuentosScrollRef}
+          {...descuentosDrag.dragHandlers}
+          className={`flex gap-3 overflow-x-auto touch-pan-x touch-pan-y snap-x snap-mandatory scroll-smooth pb-2 no-scrollbar w-full min-w-0 select-none ${
+            descuentosDrag.isDragging ? 'cursor-grabbing' : 'cursor-grab'
+          }`}
+        >
           {CUPONES_DISPONIBLES.map((cupon) => {
             const estaCopiado = copiedCode === cupon.code;
             const CuponIcon = cupon.icon;
+            const localizedDiscount = t(`services.coupon.${cupon.id}Discount`);
+            const localizedSubtitle = t(`services.coupon.${cupon.id}`);
             return (
-              <motion.button
+              <button
                 key={cupon.id}
                 type="button"
-                whileTap={{ scale: 0.97 }}
                 onClick={() => handleCopyCoupon(cupon.code)}
-                aria-label={`Copiar cupón ${cupon.code}: ${cupon.discount}`}
-                className={`bg-gradient-to-br ${cupon.gradient} min-w-[85%] sm:min-w-[270px] max-w-[85%] sm:max-w-[290px] shrink-0 snap-start rounded-2xl p-4 text-white relative overflow-hidden shadow-md text-left cursor-pointer box-border transition-shadow hover:shadow-lg`}
+                aria-label={`${t('services.codePrefix')} ${cupon.code}: ${localizedDiscount}`}
+                className={`bg-gradient-to-br ${cupon.gradient} min-w-[85%] sm:min-w-[270px] max-w-[85%] sm:max-w-[290px] shrink-0 snap-start rounded-2xl p-4 text-white relative overflow-hidden shadow-sm text-left cursor-pointer box-border active:scale-[0.98] transition-transform`}
               >
-                {/* Destello decorativo sutil */}
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute -top-8 -right-8 w-24 h-24 rounded-full bg-white/15 blur-xl"
-                />
-
                 <div className="relative z-10 flex items-center justify-between gap-3 h-full min-w-0">
                   <div className="min-w-0 flex-1">
                     <p className="text-2xl font-black tracking-tight leading-none whitespace-normal">
-                      {cupon.discount}
+                      {localizedDiscount}
                     </p>
                     <p className="text-[11px] font-medium text-white/90 mt-1.5 leading-snug whitespace-normal break-words">
-                      {cupon.subtitle}
+                      {localizedSubtitle}
                     </p>
-                    <div className="mt-2.5 inline-flex items-center gap-1.5 rounded-lg bg-white/20 backdrop-blur-xs border border-white/15 px-2.5 py-1 text-[11px] font-bold max-w-full">
+                    <div className="mt-2.5 inline-flex items-center gap-1.5 rounded-lg bg-white/20 border border-white/20 px-2.5 py-1 text-[11px] font-bold max-w-full">
                       {estaCopiado ? (
                         <>
                           <Check className="w-3.5 h-3.5 shrink-0" />
-                          <span className="whitespace-nowrap">¡Código copiado!</span>
+                          <span className="whitespace-nowrap">{t('services.codeCopied')}</span>
                         </>
                       ) : (
                         <>
-                          <span className="whitespace-nowrap">Code: {cupon.code}</span>
+                          <span className="whitespace-nowrap">
+                            {t('services.codePrefix')} {cupon.code}
+                          </span>
                           <Copy className="w-3 h-3 opacity-85 shrink-0" />
                         </>
                       )}
@@ -456,39 +741,69 @@ export const PantallaContactarServicios = () => {
                     CuponIcon && (
                       <div
                         aria-hidden="true"
-                        className="relative w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-white/20 backdrop-blur-xs border border-white/25 flex items-center justify-center shrink-0 shadow-inner"
+                        className="relative w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-white/20 border border-white/25 flex items-center justify-center shrink-0"
                       >
-                        <div className="absolute inset-0 rounded-2xl bg-gradient-to-br from-cyan-200/30 via-transparent to-white/15 pointer-events-none" />
-                        <CuponIcon className="w-8 h-8 sm:w-9 sm:h-9 text-white/95 drop-shadow-sm relative z-10" />
+                        <CuponIcon className="w-8 h-8 sm:w-9 sm:h-9 text-white/95 relative z-10" />
                       </div>
                     )
                   )}
                 </div>
-              </motion.button>
+              </button>
             );
           })}
         </div>
       </section>
 
       {/* ================================================================= */}
-      {/* SECCIÓN 2: SERVICIOS DE AGUA POTABLE (CARRUSEL 100% ENCAJADO)     */}
+      {/* SECCIÓN 2: SERVICIOS DE AGUA POTABLE (CARRUSEL 60 FPS + FLECHAS)  */}
       {/* ================================================================= */}
-      <section aria-labelledby="titulo-servicios-agua" className="w-full min-w-0">
-        <h2
-          id="titulo-servicios-agua"
-          className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white mt-5 mb-3"
-        >
-          Servicios de Agua Potable
-        </h2>
+      <section aria-labelledby="titulo-servicios-agua" className="w-full min-w-0 mt-5">
+        <div className="flex items-center justify-between gap-2 mb-3">
+          <h2
+            id="titulo-servicios-agua"
+            className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white"
+          >
+            {t('services.providersTitle')}
+          </h2>
+
+          {/* Flechas sutiles de navegación para desktop y acceso rápido */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span className="text-[11px] font-bold text-slate-400 dark:text-slate-400 mr-0.5 tabular-nums">
+              {activeServicioIdx + 1}/{SERVICIOS_AGUA_POTABLE.length}
+            </span>
+            <button
+              type="button"
+              onClick={() => scrollToServicio(activeServicioIdx - 1)}
+              disabled={activeServicioIdx === 0}
+              aria-label={t('services.prevProvider')}
+              className="w-7 h-7 rounded-full bg-slate-100 dark:bg-slate-800/90 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-35 disabled:cursor-not-allowed text-slate-700 dark:text-slate-200 flex items-center justify-center transition-colors cursor-pointer"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollToServicio(activeServicioIdx + 1)}
+              disabled={activeServicioIdx === SERVICIOS_AGUA_POTABLE.length - 1}
+              aria-label={t('services.nextProvider')}
+              className="w-7 h-7 rounded-full bg-slate-100 dark:bg-slate-800/90 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-35 disabled:cursor-not-allowed text-slate-700 dark:text-slate-200 flex items-center justify-center transition-colors cursor-pointer"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
 
         <div
           ref={serviciosScrollRef}
           onScroll={handleServiciosScroll}
-          className="flex gap-3 overflow-x-auto py-2 px-1.5 -mx-1.5 snap-x snap-mandatory no-scrollbar w-[calc(100%+0.75rem)] min-w-0"
+          {...serviciosDrag.dragHandlers}
+          className={`flex gap-3 overflow-x-auto touch-pan-x touch-pan-y snap-x snap-mandatory scroll-smooth py-1.5 px-0.5 no-scrollbar w-full min-w-0 select-none ${
+            serviciosDrag.isDragging ? 'cursor-grabbing' : 'cursor-grab'
+          }`}
         >
           {SERVICIOS_AGUA_POTABLE.map((servicio, idx) => {
             const BadgeIcon = servicio.badgeIcon;
             const esActivo = idx === activeServicioIdx;
+            const localizedBadge = t(`services.badge.${servicio.badgeLabel}`);
             return (
               <div
                 key={servicio.id}
@@ -502,47 +817,47 @@ export const PantallaContactarServicios = () => {
                   }
                 }}
                 aria-pressed={esActivo}
-                className={`min-w-full w-full max-w-full shrink-0 snap-center rounded-3xl p-4 sm:p-5 text-white relative overflow-hidden bg-gradient-to-br ${servicio.gradient} flex flex-col justify-between box-border cursor-pointer transition-all duration-200 ${
+                className={`min-w-full w-full max-w-full shrink-0 snap-center rounded-3xl p-4 sm:p-5 text-white relative overflow-hidden bg-gradient-to-br ${servicio.gradient} flex flex-col justify-between box-border cursor-pointer transition-opacity duration-200 ${
                   esActivo
-                    ? 'ring-4 ring-cyan-400 dark:ring-cyan-300 shadow-xl shadow-cyan-500/30 scale-[1.01]'
-                    : 'shadow-lg opacity-85'
+                    ? 'ring-2 ring-cyan-300 shadow-md opacity-100'
+                    : 'opacity-85'
                 }`}
               >
-                {/* Franja decorativa diagonal en gris translúcido/oscuro */}
+                {/* Franja decorativa diagonal ligera */}
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute -top-12 right-10 w-28 h-[175%] bg-slate-700/45 rotate-[28deg] rounded-2xl"
+                  className="pointer-events-none absolute -top-12 right-10 w-28 h-[175%] bg-slate-900/20 rotate-[28deg] rounded-2xl"
                 />
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute -bottom-16 right-4 w-24 h-44 bg-slate-700/45 -rotate-[28deg] rounded-2xl"
+                  className="pointer-events-none absolute -bottom-16 right-4 w-24 h-44 bg-slate-900/20 -rotate-[28deg] rounded-2xl"
                 />
 
                 <div className="relative z-10 min-w-0">
                   {/* Fila superior de badges: Tipo + Seleccionado de alto contraste */}
                   <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <span className="bg-white/20 backdrop-blur-sm rounded-full px-3 py-1 inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider">
+                    <span className="bg-white/20 rounded-full px-3 py-1 inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider">
                       <BadgeIcon className="w-3.5 h-3.5 text-white shrink-0" />
-                      <span>{servicio.badgeLabel}</span>
+                      <span>{localizedBadge}</span>
                     </span>
 
                     {esActivo && (
-                      <span className="bg-emerald-400 text-slate-950 font-extrabold text-[11px] px-3 py-1 rounded-full shadow-md inline-flex items-center gap-1.5 tracking-wide">
+                      <span className="bg-emerald-400 text-slate-950 font-extrabold text-[11px] px-3 py-1 rounded-full inline-flex items-center gap-1.5 tracking-wide">
                         <CheckCircle2 className="w-3.5 h-3.5 text-slate-950 shrink-0" />
-                        <span>SELECCIONADO</span>
+                        <span>{t('services.selected')}</span>
                       </span>
                     )}
                   </div>
 
                   {/* Nombre del organismo con salto de línea natural */}
-                  <h3 className="mt-3 text-base font-extrabold leading-snug text-white drop-shadow-xs whitespace-normal break-words">
+                  <h3 className="mt-3 text-base font-extrabold leading-snug text-white whitespace-normal break-words">
                     {servicio.nombre}
                   </h3>
 
                   {/* Ubicación con pin */}
                   <div className="mt-2 flex items-start gap-2 min-w-0">
                     <span
-                      className={`${servicio.pinBg} rounded-full p-1 inline-flex shrink-0 mt-0.5 shadow-sm`}
+                      className={`${servicio.pinBg} rounded-full p-1 inline-flex shrink-0 mt-0.5`}
                     >
                       <MapPin className="w-3 h-3 text-white" />
                     </span>
@@ -557,23 +872,24 @@ export const PantallaContactarServicios = () => {
                   <a
                     href={`tel:${servicio.telefonoRaw}`}
                     onClick={(e) => e.stopPropagation()}
+                    draggable={false}
                     aria-label={`Llamar al ${servicio.telefono}`}
                     className="text-lg sm:text-xl font-black tracking-wide text-white hover:text-cyan-100 transition-colors whitespace-nowrap"
                   >
                     {servicio.telefono}
                   </a>
 
-                  {/* Recuadro translúcido con fila visual de 5 estrellas */}
+                  {/* Recuadro translúcido ligero con fila visual de 5 estrellas */}
                   <div
                     aria-label={`Calificación: ${servicio.estrellas} de 5 estrellas`}
-                    className="bg-white/20 backdrop-blur-md border border-white/25 rounded-2xl px-2.5 sm:px-3 py-1.5 flex items-center gap-0.5 sm:gap-1 shadow-sm shrink-0"
+                    className="bg-slate-950/25 border border-white/25 rounded-2xl px-2.5 sm:px-3 py-1.5 flex items-center gap-0.5 sm:gap-1 shrink-0"
                   >
                     {[1, 2, 3, 4, 5].map((num) => (
                       <Star
                         key={num}
                         className={`w-3.5 h-3.5 ${
                           num <= servicio.estrellas
-                            ? 'fill-amber-400 text-amber-400 drop-shadow-sm'
+                            ? 'fill-amber-400 text-amber-400'
                             : 'fill-white/20 text-white/40'
                         }`}
                       />
@@ -585,11 +901,11 @@ export const PantallaContactarServicios = () => {
           })}
         </div>
 
-        {/* Indicadores de paginación (puntitos) */}
+        {/* Indicadores de paginación clicables (puntitos con área táctil cómoda) */}
         <div
-          className="flex items-center justify-center gap-1.5 mt-1.5"
+          className="flex items-center justify-center gap-1 mt-1.5"
           role="tablist"
-          aria-label="Servicios disponibles"
+          aria-label={t('services.providersTitle')}
         >
           {SERVICIOS_AGUA_POTABLE.map((servicio, idx) => {
             const isActive = idx === activeServicioIdx;
@@ -599,33 +915,37 @@ export const PantallaContactarServicios = () => {
                 type="button"
                 role="tab"
                 aria-selected={isActive}
-                aria-label={`Ver ${servicio.nombre}`}
+                aria-label={servicio.nombre}
                 onClick={() => scrollToServicio(idx)}
-                className={`h-1.5 rounded-full transition-all duration-200 cursor-pointer ${
-                  isActive
-                    ? 'w-5 bg-cyan-500 dark:bg-cyan-400'
-                    : 'w-1.5 bg-slate-300 dark:bg-slate-600 hover:bg-slate-400'
-                }`}
-              />
+                className="p-1.5 flex items-center justify-center cursor-pointer"
+              >
+                <span
+                  className={`block h-1.5 rounded-full transition-all duration-200 ${
+                    isActive
+                      ? 'w-5 bg-cyan-500 dark:bg-cyan-400'
+                      : 'w-1.5 bg-slate-300 dark:bg-slate-600 hover:bg-slate-400'
+                  }`}
+                />
+              </button>
             );
           })}
         </div>
 
         {/* Confirmación visual en tiempo real del proveedor activo */}
-        <p className="text-xs font-semibold text-cyan-600 dark:text-cyan-400 text-center mt-1.5 truncate px-2">
-          Servicio activo: {proveedorActivo.nombre}
+        <p className="text-xs font-semibold text-cyan-600 dark:text-cyan-400 text-center mt-1 truncate px-2">
+          {t('services.activeProvider', { name: proveedorActivo.nombre })}
         </p>
       </section>
 
       {/* ================================================================= */}
       {/* SECCIÓN 3: TARIFAS (CUADRÍCULA SIMÉTRICA DE 3 COLUMNAS)           */}
       {/* ================================================================= */}
-      <section aria-labelledby="titulo-tarifas" className="w-full min-w-0">
+      <section aria-labelledby="titulo-tarifas" className="w-full min-w-0 mt-5">
         <h2
           id="titulo-tarifas"
-          className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white mt-5 mb-3"
+          className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white mb-3"
         >
-          Tarifas
+          {t('services.rates')}
         </h2>
 
         <div className="grid grid-cols-3 gap-2.5 w-full">
@@ -634,17 +954,11 @@ export const PantallaContactarServicios = () => {
             return (
               <div
                 key={tarifa.id}
-                className={`bg-gradient-to-b ${tarifa.gradient} rounded-2xl p-3 text-center text-white shadow-md flex flex-col items-center justify-between gap-2.5 relative overflow-hidden min-w-0`}
+                className={`bg-gradient-to-b ${tarifa.gradient} rounded-2xl p-3 text-center text-white shadow-sm flex flex-col items-center justify-between gap-2.5 relative overflow-hidden min-w-0`}
               >
-                {/* Brillo superior sutil */}
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute -top-6 left-1/2 -translate-x-1/2 w-20 h-20 rounded-full bg-white/15 blur-xl"
-                />
-
                 {/* Ícono circular superior */}
                 <div
-                  className={`relative z-10 w-10 h-10 rounded-full ${tarifa.iconBg} backdrop-blur-xs flex items-center justify-center shadow-inner shrink-0`}
+                  className={`relative z-10 w-10 h-10 rounded-full ${tarifa.iconBg} flex items-center justify-center shrink-0`}
                 >
                   <Icon className="w-5 h-5 text-white" />
                 </div>
@@ -652,22 +966,21 @@ export const PantallaContactarServicios = () => {
                 {/* Categoría y capacidad */}
                 <div className="relative z-10 w-full min-w-0">
                   <p className="text-[11px] font-semibold text-white/90 leading-tight truncate">
-                    {tarifa.categoria}
+                    {t(`services.rate.${tarifa.id}`)}
                   </p>
                   <p className="text-sm sm:text-base font-black tracking-tight mt-0.5 whitespace-nowrap">
                     {tarifa.capacidad}
                   </p>
                 </div>
 
-                {/* Botón Solicitar con acabado tipo vidrio */}
-                <motion.button
+                {/* Botón Solicitar */}
+                <button
                   type="button"
-                  whileTap={{ scale: 0.95 }}
                   onClick={() => handleOpenSolicitar(tarifa)}
-                  className="relative z-10 w-full py-1.5 px-2 rounded-xl bg-white/20 hover:bg-white/30 active:scale-95 text-white text-xs font-bold tracking-wide backdrop-blur-sm border border-white/25 transition cursor-pointer"
+                  className="relative z-10 w-full py-1.5 px-2 rounded-xl bg-white/20 hover:bg-white/30 active:scale-95 text-white text-xs font-bold tracking-wide border border-white/25 transition cursor-pointer"
                 >
-                  Solicitar
-                </motion.button>
+                  {t('services.request')}
+                </button>
               </div>
             );
           })}
@@ -736,40 +1049,97 @@ export const PantallaContactarServicios = () => {
                 </div>
               </div>
 
-              {/* Campo persistente: Dirección de entrega */}
-              <div className="mt-4">
-                <label
-                  htmlFor="input-direccion-entrega"
-                  className="text-xs font-extrabold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 mb-2"
-                >
-                  <MapPin className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                  <span>Dirección de entrega</span>
-                </label>
+              {/* Campos persistentes: Ubicación completa de entrega */}
+              <div className="mt-4 space-y-2.5">
+                <div>
+                  <label
+                    htmlFor="input-direccion-entrega"
+                    className="text-xs font-extrabold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 mb-1.5"
+                  >
+                    <MapPin className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                    <span>Dirección de entrega</span>
+                  </label>
 
-                <input
-                  ref={direccionInputRef}
-                  id="input-direccion-entrega"
-                  type="text"
-                  value={direccionEntrega}
-                  onChange={handleDireccionChange}
-                  placeholder="Ej. Calle Juárez #15, Col. Centro..."
-                  className={`w-full px-3.5 py-2.5 rounded-xl text-xs font-semibold bg-slate-50 dark:bg-[#132235] border text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none transition-colors ${
-                    errorDireccion
-                      ? 'border-rose-500 focus:border-rose-500'
-                      : 'border-slate-200 dark:border-slate-700 focus:border-cyan-500'
-                  }`}
-                />
+                  <input
+                    ref={direccionInputRef}
+                    id="input-direccion-entrega"
+                    type="text"
+                    value={direccionEntrega}
+                    onChange={handleDireccionChange}
+                    placeholder="Ej. Calle Juárez #15, Col. Centro..."
+                    className={`w-full px-3.5 py-2.5 rounded-xl text-xs font-semibold bg-slate-50 dark:bg-[#132235] border text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none transition-colors ${
+                      errorDireccion
+                        ? 'border-rose-500 focus:border-rose-500'
+                        : 'border-slate-200 dark:border-slate-700 focus:border-cyan-500'
+                    }`}
+                  />
 
-                {errorDireccion ? (
-                  <p className="mt-1.5 text-[11px] font-bold text-rose-500">
-                    {errorDireccion}
-                  </p>
-                ) : (
-                  direccionEntrega.trim().length > 0 && (
-                    <p className="mt-1.5 text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
-                      ✓ Dirección guardada para este pedido
+                  {errorDireccion && (
+                    <p className="mt-1.5 text-[11px] font-bold text-rose-500">
+                      {errorDireccion}
                     </p>
-                  )
+                  )}
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="input-municipio-entrega"
+                    className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1"
+                  >
+                    Municipio o Alcaldía
+                  </label>
+                  <input
+                    id="input-municipio-entrega"
+                    type="text"
+                    value={municipioEntrega}
+                    onChange={handleMunicipioChange}
+                    placeholder="Ej. Santiago Tianguistenco"
+                    className="w-full px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-50 dark:bg-[#132235] border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-cyan-500 transition-colors"
+                  />
+                </div>
+
+                <div className="grid grid-cols-5 gap-2">
+                  <div className="col-span-3">
+                    <label
+                      htmlFor="input-estado-entrega"
+                      className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1"
+                    >
+                      Estado
+                    </label>
+                    <input
+                      id="input-estado-entrega"
+                      type="text"
+                      value={estadoEntrega}
+                      onChange={handleEstadoChange}
+                      placeholder="Ej. Estado de México"
+                      className="w-full px-3 py-2 rounded-xl text-xs font-semibold bg-slate-50 dark:bg-[#132235] border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-cyan-500 transition-colors"
+                    />
+                  </div>
+
+                  <div className="col-span-2">
+                    <label
+                      htmlFor="input-cp-entrega"
+                      className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1"
+                    >
+                      Código Postal
+                    </label>
+                    <input
+                      id="input-cp-entrega"
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={5}
+                      value={cpEntrega}
+                      onChange={handleCpChange}
+                      placeholder="Ej. 52600"
+                      className="w-full px-3 py-2 rounded-xl text-xs font-mono font-semibold bg-slate-50 dark:bg-[#132235] border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-cyan-500 transition-colors"
+                    />
+                  </div>
+                </div>
+
+                {!errorDireccion && direccionEntrega.trim().length > 0 && (
+                  <p className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
+                    ✓ Ubicación lista para este pedido
+                  </p>
                 )}
               </div>
 

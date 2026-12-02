@@ -1,5 +1,4 @@
-import React from 'react';
-import { HelpCircle, X, Check, Droplets, SunMoon, FileSpreadsheet, Home, ShieldCheck } from 'lucide-react';
+import { HelpCircle, X, Check, Droplets, SunMoon, FileSpreadsheet } from 'lucide-react';
 
 export const GuiaRapidaDialogo = ({ isOpen, onClose }) => {
   if (!isOpen) return null;

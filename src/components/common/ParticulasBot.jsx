@@ -9,8 +9,6 @@ import { useAuth } from '../../context/AuthContext';
 export const ParticulasBot = ({ className = '' }) => {
   const canvasRef = useRef(null);
   const { isDark: contextIsDark } = useAuth() || {};
-  const isDarkRef = useRef(false);
-
   const leerTemaActual = () => {
     if (typeof contextIsDark === 'boolean') return contextIsDark;
     if (typeof document === 'undefined') return false;
@@ -21,7 +19,7 @@ export const ParticulasBot = ({ className = '' }) => {
     );
   };
 
-  isDarkRef.current = leerTemaActual();
+  const isDarkRef = useRef(leerTemaActual());
 
   useEffect(() => {
     if (typeof document === 'undefined') return undefined;

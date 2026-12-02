@@ -1,7 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
-  Bell,
   X,
   ArrowRight,
   ChevronLeft,
@@ -17,6 +16,7 @@ import { useAuth } from '../../context/AuthContext';
 export const BannerAlertaFlotante = ({ onOpenNotifications }) => {
   const {
     notifications,
+    notificacionesActivas,
     showNotificationBanner,
     dismissNotificationBanner,
     markNotificationsAsSeen,
@@ -40,7 +40,6 @@ export const BannerAlertaFlotante = ({ onOpenNotifications }) => {
   useEffect(() => {
     if (!showNotificationBanner || total === 0) return;
 
-    setSecondsLeft(5);
     const interval = setInterval(() => {
       setSecondsLeft((prev) => {
         if (prev <= 1) {
@@ -51,7 +50,7 @@ export const BannerAlertaFlotante = ({ onOpenNotifications }) => {
           } else {
             clearInterval(interval);
             dismissNotificationBanner();
-            return 0;
+            return 5;
           }
         }
         return prev - 1;
@@ -61,7 +60,7 @@ export const BannerAlertaFlotante = ({ onOpenNotifications }) => {
     return () => clearInterval(interval);
   }, [showNotificationBanner, total, currentIndex, dismissNotificationBanner]);
 
-  if (!showNotificationBanner || total === 0 || !currentNotif) return null;
+  if (!notificacionesActivas || !showNotificationBanner || total === 0 || !currentNotif) return null;
 
   const handlePrev = (e) => {
     e?.stopPropagation();

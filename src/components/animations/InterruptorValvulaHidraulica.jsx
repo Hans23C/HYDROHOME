@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Power, Check, RefreshCw } from 'lucide-react';
+import { useState } from 'react';
+import { Power } from 'lucide-react';
 
 /**
  * Interruptor táctil de válvula hidráulica inspirado en Jon Kantner (CSS mechanical micro-interactions).

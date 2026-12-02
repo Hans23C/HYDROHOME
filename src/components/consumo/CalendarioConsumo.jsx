@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 
 const WEEKDAYS = ['Lu', 'Ma', 'Mi', 'Ju', 'Vi', 'Sá', 'Do'];
@@ -75,13 +75,16 @@ export const CalendarioConsumo = ({
   onSelectDate,
   consumptionData = MOCK_CONSUMPTION_DATA,
 }) => {
-  const [viewDate, setViewDate] = useState(
-    () => new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1)
-  );
+  const selectedMonthKey = `${selectedDate.getFullYear()}-${selectedDate.getMonth()}`;
+  const [manualView, setManualView] = useState({
+    baseKey: selectedMonthKey,
+    date: new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1),
+  });
 
-  useEffect(() => {
-    setViewDate(new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1));
-  }, [selectedDate]);
+  const viewDate =
+    manualView.baseKey === selectedMonthKey
+      ? manualView.date
+      : new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1);
 
   const year = viewDate.getFullYear();
   const month = viewDate.getMonth();
@@ -126,7 +129,7 @@ export const CalendarioConsumo = ({
 
   const handlePrevMonth = () => {
     const prev = new Date(year, month - 1, 1);
-    setViewDate(prev);
+    setManualView({ baseKey: selectedMonthKey, date: prev });
     if (mode === 'month') {
       onSelectDate(prev);
     }
@@ -134,7 +137,7 @@ export const CalendarioConsumo = ({
 
   const handleNextMonth = () => {
     const next = new Date(year, month + 1, 1);
-    setViewDate(next);
+    setManualView({ baseKey: selectedMonthKey, date: next });
     if (mode === 'month') {
       onSelectDate(next);
     }

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState } from 'react';
 import {
   Plus,
   Wrench,
@@ -8,6 +8,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useLanguage } from '../context/LanguageContext';
 import { obtenerReportes, guardarReporte } from '../services/reportsService';
 
 const OPCIONES_AVERIA = [
@@ -20,8 +21,9 @@ const OPCIONES_AVERIA = [
 
 export const PantallaReportes = () => {
   const { user, activeSystem, addNotification, addToast } = useAuth();
+  const { t } = useLanguage();
 
-  const [incidents, setIncidents] = useState([]);
+  const [incidents, setIncidents] = useState(() => obtenerReportes());
   const [activeFilter, setActiveFilter] = useState('todos'); // 'todos' | 'activos' | 'reparados'
   const [selectedSystem, setSelectedSystem] = useState('INC-101 · Casa Principal');
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -33,10 +35,6 @@ export const PantallaReportes = () => {
   );
   const [description, setDescription] = useState('');
   const [urgency, setUrgency] = useState('Alta');
-
-  useEffect(() => {
-    setIncidents(obtenerReportes());
-  }, []);
 
   const handleCreateIncident = (e) => {
     e.preventDefault();
@@ -100,10 +98,10 @@ export const PantallaReportes = () => {
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight">
-            Averías en Tuberías
+            {t('incidents.title')}
           </h2>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1.5 leading-relaxed">
-            Monitoreo de fallas estructurales, caídas de presión y reparaciones en la red hidráulica.
+            {t('incidents.subtitle')}
           </p>
         </div>
 
@@ -113,7 +111,7 @@ export const PantallaReportes = () => {
           className="px-4 py-2.5 rounded-2xl bg-gradient-to-r from-[#0284C7] to-[#2563EB] hover:opacity-95 text-white font-extrabold text-xs flex items-center gap-1.5 shadow-md shadow-sky-500/25 shrink-0 active:scale-95 transition cursor-pointer"
         >
           <Plus className="w-4 h-4" />
-          <span>Reportar</span>
+          <span>{t('incidents.report')}</span>
         </button>
       </div>
 
@@ -121,7 +119,7 @@ export const PantallaReportes = () => {
       {/* 2. FILTROS DE ESTADO Y SELECTOR DE VIVIENDA                    */}
       {/* ============================================================== */}
       <div className="space-y-3">
-        {/* Pestañas de estado: Todos (3), Activos (1), Reparados (2) */}
+        {/* Pestañas de estado: Todos, Activos, Reparados */}
         <div className="grid grid-cols-3 gap-1.5 p-1.5 rounded-2xl bg-slate-100 dark:bg-[#0E1E32] border border-slate-200/70 dark:border-slate-700/50">
           <button
             type="button"
@@ -132,7 +130,7 @@ export const PantallaReportes = () => {
                 : 'text-slate-600 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-slate-800/60'
             }`}
           >
-            Todos ({countTodos})
+            {t('incidents.all')} ({countTodos})
           </button>
 
           <button
@@ -144,7 +142,7 @@ export const PantallaReportes = () => {
                 : 'text-slate-600 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-slate-800/60'
             }`}
           >
-            Activos ({countActivos})
+            {t('incidents.active')} ({countActivos})
           </button>
 
           <button
@@ -156,7 +154,7 @@ export const PantallaReportes = () => {
                 : 'text-slate-600 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-slate-800/60'
             }`}
           >
-            Reparados ({countReparados})
+            {t('incidents.repaired')} ({countReparados})
           </button>
         </div>
 
@@ -192,10 +190,10 @@ export const PantallaReportes = () => {
           <div className="rounded-2xl p-6 text-center border border-slate-200 dark:border-slate-700/50 bg-slate-50/80 dark:bg-[#0E1E32]">
             <AlertTriangle className="w-8 h-8 text-slate-400 mx-auto mb-2" />
             <p className="text-sm font-bold text-slate-700 dark:text-slate-200">
-              Sin incidencias registradas para este filtro
+              {t('incidents.emptyTitle')}
             </p>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              La red hidráulica seleccionada no presenta averías en esta categoría.
+              {t('incidents.emptySubtitle')}
             </p>
           </div>
         ) : (
@@ -224,7 +222,7 @@ export const PantallaReportes = () => {
                     ) : (
                       <CheckCircle2 className="w-3 h-3" />
                     )}
-                    {isEnRevision ? 'EN REVISIÓN' : 'REPARADO'}
+                    {isEnRevision ? t('incidents.statusReview') : t('incidents.statusRepaired')}
                   </span>
                 </div>
 
@@ -243,11 +241,11 @@ export const PantallaReportes = () => {
                   <Wrench className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400 shrink-0" />
                   <p className="text-slate-600 dark:text-slate-300 font-medium leading-snug">
                     <span className="font-bold text-slate-800 dark:text-slate-100">
-                      Diagnóstico:
+                      {t('incidents.diagnosis')}
                     </span>{' '}
                     {inc.technicianName} ·{' '}
                     <span className="font-bold text-slate-800 dark:text-slate-100">
-                      Estado:
+                      {t('incidents.status')}
                     </span>{' '}
                     <span
                       className={

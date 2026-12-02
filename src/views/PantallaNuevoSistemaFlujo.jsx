@@ -1,7 +1,23 @@
-import React, { useState } from 'react';
-import { AlertCircle, Check } from 'lucide-react';
+import { useState, useRef, useEffect } from 'react';
+import {
+  AlertCircle,
+  Check,
+  Cpu,
+  Wifi,
+  WifiOff,
+  Loader2,
+  Zap,
+  Monitor,
+} from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { GlowingBlueBox } from '../components/common/GlowingBlueBox';
+import {
+  getSavedEsp32Host,
+  saveEsp32Host,
+  fetchEsp32Status,
+  testEsp32PumpPulse,
+  triggerEsp32Welcome,
+} from '../services/esp32Service';
 
 const MONTHS_ES = [
   'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
@@ -12,7 +28,7 @@ const formatSpanishDate = (date = new Date()) =>
   `${date.getDate()} de ${MONTHS_ES[date.getMonth()]} del ${date.getFullYear()}`;
 
 export const PantallaNuevoSistemaFlujo = ({ onFinish }) => {
-  const { userSystems, linkNewSystem } = useAuth();
+  const { userSystems, linkNewSystem, addToast } = useAuth();
 
   const [step, setStep] = useState('form'); // 'form' | 'success'
   const [accountType, setAccountType] = useState('personal'); // 'personal' | 'negocio'
@@ -20,36 +36,159 @@ export const PantallaNuevoSistemaFlujo = ({ onFinish }) => {
   // Datos del formulario (se conservan intactos si ocurre error de validación)
   const [systemName, setSystemName] = useState('');
   const [systemAddress, setSystemAddress] = useState('');
+  const [systemEstado, setSystemEstado] = useState('');
+  const [systemMunicipio, setSystemMunicipio] = useState('');
+  const [systemCodigoPostal, setSystemCodigoPostal] = useState('');
   const [systemCapacity, setSystemCapacity] = useState('5000');
-  const [systemDeviceId, setSystemDeviceId] = useState('');
   const [saveSystemInfo, setSaveSystemInfo] = useState(true);
+
+  // Módulo real de Conexión Hardware ESP32 por IP local
+  const [esp32Ip, setEsp32Ip] = useState(() => getSavedEsp32Host());
+  const [esp32Status, setEsp32Status] = useState('offline'); // 'offline' | 'connecting' | 'online'
+  const [esp32Telemetry, setEsp32Telemetry] = useState(null);
+  const [esp32ActionBusy, setEsp32ActionBusy] = useState(false);
 
   const [showErrorModal, setShowErrorModal] = useState(false);
   const [errorReason, setErrorReason] = useState('');
   const [addedDateText, setAddedDateText] = useState('');
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  const handleTestEsp32Connection = async () => {
+    if (esp32Status === 'online') {
+      setEsp32Status('offline');
+      setEsp32Telemetry(null);
+      addToast?.({
+        title: 'ESP32 Desconectado',
+        message: 'Puedes editar la IP o volver a enlazar el microcontrolador.',
+        variant: 'info',
+        duration: 3000,
+        force: true,
+      });
+      return;
+    }
+
+    const cleanIp = esp32Ip.trim();
+    if (!cleanIp) {
+      addToast?.({
+        title: 'IP requerida',
+        message: 'Escribe la IP local del ESP32 (ej. 192.168.1.50 o 10.222.43.77).',
+        variant: 'warning',
+        duration: 3500,
+        force: true,
+      });
+      return;
+    }
+
+    saveEsp32Host(cleanIp);
+    setEsp32Status('connecting');
+    try {
+      const data = await fetchEsp32Status(cleanIp);
+      if (!isMountedRef.current) return;
+      setEsp32Telemetry(data);
+      setEsp32Status('online');
+      addToast?.({
+        title: 'ESP32 En Línea',
+        message: `Enlazado con ${data.deviceId || 'HydroHome ESP32'} (${data.ip || cleanIp}).`,
+        variant: 'success',
+        duration: 4000,
+        force: true,
+      });
+    } catch {
+      if (!isMountedRef.current) return;
+      setEsp32Telemetry(null);
+      setEsp32Status('offline');
+      addToast?.({
+        title: 'No se pudo conectar al ESP32',
+        message: `Verifica que el ESP32 y tu dispositivo estén en el mismo Wi-Fi (${cleanIp}).`,
+        variant: 'warning',
+        duration: 4500,
+        force: true,
+      });
+    }
+  };
+
+  const handlePulseTest = async () => {
+    if (esp32Status !== 'online' || esp32ActionBusy) return;
+    setEsp32ActionBusy(true);
+    try {
+      const data = await testEsp32PumpPulse(esp32Ip.trim(), 3000);
+      if (!isMountedRef.current) return;
+      setEsp32Telemetry(data);
+      addToast?.({
+        title: 'Pulso de prueba 3s iniciado',
+        message: 'Relay 12V activado por 3 segundos. Se apagará automáticamente.',
+        variant: 'info',
+        duration: 3500,
+        force: true,
+      });
+    } catch {
+      if (!isMountedRef.current) return;
+      setEsp32Status('offline');
+      addToast?.({
+        title: 'Error al enviar pulso',
+        message: 'No hubo respuesta del ESP32. Revisa la conexión Wi-Fi.',
+        variant: 'warning',
+        duration: 3500,
+        force: true,
+      });
+    } finally {
+      if (isMountedRef.current) setEsp32ActionBusy(false);
+    }
+  };
+
+  const handleWelcomeLcd = async () => {
+    if (esp32Status !== 'online') return;
+    try {
+      await triggerEsp32Welcome(esp32Ip.trim());
+      addToast?.({
+        title: 'Mensaje enviado al LCD',
+        message: 'Mostrando "Bienvenidos A HYDROHOME" en la pantalla.',
+        variant: 'info',
+        duration: 3000,
+        force: true,
+      });
+    } catch {
+      addToast?.({
+        title: 'Sin respuesta del ESP32',
+        message: 'No se pudo actualizar el LCD.',
+        variant: 'warning',
+        duration: 3000,
+        force: true,
+      });
+    }
+  };
 
   const handleSubmit = (e) => {
     e.preventDefault();
 
     const trimmedName = systemName.trim();
     const trimmedAddress = systemAddress.trim();
-    const trimmedCode = systemDeviceId.trim();
+    const trimmedEstado = systemEstado.trim();
+    const trimmedMunicipio = systemMunicipio.trim();
+    const trimmedCp = systemCodigoPostal.replace(/\D/g, '').slice(0, 5);
+    const trimmedIp = esp32Ip.trim();
 
-    if (!trimmedName || !trimmedAddress || !trimmedCode) {
-      setErrorReason('Completa todos los campos obligatorios, incluyendo el Código ESP32.');
+    if (!trimmedName || !trimmedAddress || !trimmedEstado || !trimmedMunicipio || !trimmedCp || !trimmedIp) {
+      setErrorReason(
+        'Completa todos los campos obligatorios: nombre, dirección, estado, municipio o alcaldía, código postal e IP del ESP32.'
+      );
       setShowErrorModal(true);
       return;
     }
 
-    const isDuplicateCode = userSystems.some(
-      (s) => (s.deviceId || '').trim().toLowerCase() === trimmedCode.toLowerCase()
-    );
     const isDuplicateName = userSystems.some(
       (s) => (s.name || '').trim().toLowerCase() === trimmedName.toLowerCase()
     );
 
-    if (isDuplicateCode || isDuplicateName) {
-      setErrorReason('Verifica el Código ESP32 o el nombre de la vivienda; ya ha sido agregada.');
+    if (isDuplicateName) {
+      setErrorReason('Ya existe un sistema o vivienda registrado con este nombre.');
       setShowErrorModal(true);
       return;
     }
@@ -57,8 +196,14 @@ export const PantallaNuevoSistemaFlujo = ({ onFinish }) => {
     linkNewSystem({
       name: trimmedName,
       address: trimmedAddress,
+      estado: trimmedEstado,
+      municipio: trimmedMunicipio,
+      codigoPostal: trimmedCp,
       capacity: Number(systemCapacity) || 5000,
-      deviceId: trimmedCode.toUpperCase(),
+      deviceId: esp32Telemetry?.deviceId || `ESP32-${trimmedIp}`,
+      esp32Ip: trimmedIp,
+      esp32Enabled: esp32Status === 'online',
+      esp32Telemetry,
       category: accountType,
       silent: true,
     });
@@ -96,13 +241,16 @@ export const PantallaNuevoSistemaFlujo = ({ onFinish }) => {
 
               <div className="w-full h-px bg-slate-100 dark:bg-slate-800 my-7" />
 
-              {/* Confirmación de Fecha */}
+              {/* Confirmación de Fecha e IP del ESP32 */}
               <div className="space-y-2">
                 <span className="text-[11px] font-extrabold uppercase tracking-widest text-slate-400 dark:text-slate-500 block">
                   FECHA
                 </span>
                 <p className="text-sm sm:text-base font-black text-slate-900 dark:text-white">
                   {addedDateText}
+                </p>
+                <p className="text-xs font-mono font-bold text-cyan-600 dark:text-cyan-400">
+                  IP ESP32: {esp32Ip.trim()}
                 </p>
                 <span className="inline-block mt-2 px-4 py-1.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25 text-xs font-extrabold">
                   Agregado con Éxito
@@ -188,36 +336,192 @@ export const PantallaNuevoSistemaFlujo = ({ onFinish }) => {
             />
           </div>
 
-          {/* Capacidad y Código ESP32 */}
-          <div className="grid grid-cols-2 gap-3.5">
-            <div className="relative">
-              <label className="absolute -top-2.5 left-4 px-1.5 bg-white dark:bg-[#0B1726] text-[11px] font-bold text-slate-500 dark:text-slate-400 z-10">
-                Capacidad
-              </label>
-              <select
-                value={systemCapacity}
-                onChange={(e) => setSystemCapacity(e.target.value)}
-                className="w-full px-4 py-4 rounded-2xl bg-white dark:bg-[#0B1726] border border-slate-200 dark:border-slate-700 text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/20 transition"
+          {/* Estado */}
+          <div className="relative">
+            <label className="absolute -top-2.5 left-4 px-1.5 bg-white dark:bg-[#0B1726] text-[11px] font-bold text-slate-500 dark:text-slate-400">
+              Estado
+            </label>
+            <input
+              type="text"
+              value={systemEstado}
+              onChange={(e) => setSystemEstado(e.target.value)}
+              placeholder="Ej. Estado de México"
+              className="w-full px-4 py-4 rounded-2xl bg-transparent border border-slate-200 dark:border-slate-700 text-sm font-semibold text-slate-900 dark:text-white placeholder:text-slate-400/70 focus:outline-none focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/20 transition"
+            />
+          </div>
+
+          {/* Municipio o Alcaldía */}
+          <div className="relative">
+            <label className="absolute -top-2.5 left-4 px-1.5 bg-white dark:bg-[#0B1726] text-[11px] font-bold text-slate-500 dark:text-slate-400">
+              Municipio o Alcaldía
+            </label>
+            <input
+              type="text"
+              value={systemMunicipio}
+              onChange={(e) => setSystemMunicipio(e.target.value)}
+              placeholder="Ej. Santiago Tianguistenco"
+              className="w-full px-4 py-4 rounded-2xl bg-transparent border border-slate-200 dark:border-slate-700 text-sm font-semibold text-slate-900 dark:text-white placeholder:text-slate-400/70 focus:outline-none focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/20 transition"
+            />
+          </div>
+
+          {/* Código Postal */}
+          <div className="relative">
+            <label className="absolute -top-2.5 left-4 px-1.5 bg-white dark:bg-[#0B1726] text-[11px] font-bold text-slate-500 dark:text-slate-400">
+              Código Postal
+            </label>
+            <input
+              type="text"
+              inputMode="numeric"
+              maxLength={5}
+              value={systemCodigoPostal}
+              onChange={(e) =>
+                setSystemCodigoPostal(e.target.value.replace(/\D/g, '').slice(0, 5))
+              }
+              placeholder="Ej. 52600"
+              className="w-full px-4 py-4 rounded-2xl bg-transparent border border-slate-200 dark:border-slate-700 text-sm font-mono font-semibold text-slate-900 dark:text-white placeholder:text-slate-400/70 focus:outline-none focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/20 transition"
+            />
+          </div>
+
+          {/* Capacidad */}
+          <div className="relative">
+            <label className="absolute -top-2.5 left-4 px-1.5 bg-white dark:bg-[#0B1726] text-[11px] font-bold text-slate-500 dark:text-slate-400 z-10">
+              Capacidad
+            </label>
+            <select
+              value={systemCapacity}
+              onChange={(e) => setSystemCapacity(e.target.value)}
+              className="w-full px-4 py-4 rounded-2xl bg-white dark:bg-[#0B1726] border border-slate-200 dark:border-slate-700 text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/20 transition"
+            >
+              <option value="1100">1,100 L</option>
+              <option value="2500">2,500 L</option>
+              <option value="5000">5,000 L</option>
+              <option value="10000">10,000 L</option>
+              <option value="20000">20,000 L</option>
+            </select>
+          </div>
+
+          {/* Módulo Real: Conexión Hardware ESP32 por Dirección IP Local */}
+          <div className="p-4 rounded-2xl bg-slate-50 dark:bg-[#0D1E31] border border-slate-200 dark:border-cyan-500/25 space-y-3">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div
+                  className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+                    esp32Status === 'online'
+                      ? 'bg-emerald-500/15 text-emerald-500'
+                      : 'bg-cyan-500/15 text-cyan-500'
+                  }`}
+                >
+                  <Cpu className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h4 className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white leading-tight">
+                    Conexión Hardware ESP32
+                  </h4>
+                  <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 truncate">
+                    {esp32Status === 'online'
+                      ? esp32Telemetry?.mode === 'real'
+                        ? `En línea · Bomba 12V real${esp32Telemetry?.wifiRssi != null ? ` (${esp32Telemetry.wifiRssi} dBm)` : ''}`
+                        : 'En línea · Relay real + sensores simulados'
+                      : esp32Status === 'connecting'
+                      ? 'Verificando enlace con el ESP32...'
+                      : 'Modo local · Ingresa la IP del ESP32'}
+                  </p>
+                </div>
+              </div>
+
+              <span
+                className={`inline-flex items-center gap-1 text-[11px] font-extrabold px-2.5 py-1 rounded-full shrink-0 ${
+                  esp32Status === 'online'
+                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                    : esp32Status === 'connecting'
+                    ? 'bg-cyan-500/15 text-cyan-600 dark:text-cyan-400'
+                    : 'bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                }`}
               >
-                <option value="1100">1,100 L</option>
-                <option value="2500">2,500 L</option>
-                <option value="5000">5,000 L</option>
-                <option value="10000">10,000 L</option>
-                <option value="20000">20,000 L</option>
-              </select>
+                {esp32Status === 'online' ? (
+                  <Wifi className="w-3.5 h-3.5" />
+                ) : esp32Status === 'connecting' ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <WifiOff className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  {esp32Status === 'online'
+                    ? 'En línea'
+                    : esp32Status === 'connecting'
+                    ? 'Conectando...'
+                    : 'Sin enlace'}
+                </span>
+              </span>
             </div>
 
-            <div className="relative">
-              <label className="absolute -top-2.5 left-4 px-1.5 bg-white dark:bg-[#0B1726] text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                Código ESP32
-              </label>
-              <input
-                type="text"
-                value={systemDeviceId}
-                onChange={(e) => setSystemDeviceId(e.target.value)}
-                placeholder="ESP32-HYDRO-XXXX"
-                className="w-full px-4 py-4 rounded-2xl bg-transparent border border-slate-200 dark:border-slate-700 text-sm font-mono font-semibold text-slate-900 dark:text-white placeholder:text-slate-400/70 focus:outline-none focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/20 transition"
-              />
+            <div className="space-y-2.5">
+              <div>
+                <label
+                  htmlFor="input-esp32-ip-nuevo-sistema"
+                  className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1.5"
+                >
+                  Dirección IP del ESP32
+                </label>
+                <input
+                  id="input-esp32-ip-nuevo-sistema"
+                  type="text"
+                  value={esp32Ip}
+                  onChange={(e) => {
+                    setEsp32Ip(e.target.value);
+                    if (esp32Status === 'online') {
+                      setEsp32Status('offline');
+                      setEsp32Telemetry(null);
+                    }
+                  }}
+                  placeholder="Ej. 192.168.1.50 o 10.222.43.77"
+                  className="w-full px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-mono bg-white dark:bg-[#07131F] border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-500"
+                />
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={handleTestEsp32Connection}
+                  disabled={esp32Status === 'connecting'}
+                  className={`flex-1 px-4 py-2.5 rounded-xl text-xs font-extrabold transition cursor-pointer disabled:opacity-60 ${
+                    esp32Status === 'online'
+                      ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 hover:bg-rose-500/25'
+                      : 'bg-cyan-600 text-white hover:bg-cyan-500'
+                  }`}
+                >
+                  {esp32Status === 'connecting'
+                    ? 'Conectando...'
+                    : esp32Status === 'online'
+                    ? 'Desconectar ESP32'
+                    : 'Conectar ESP32'}
+                </button>
+
+                {esp32Status === 'online' && (
+                  <button
+                    type="button"
+                    onClick={handlePulseTest}
+                    disabled={esp32ActionBusy}
+                    title="Enciende la bomba 12V por 3 segundos y la apaga automáticamente"
+                    className="px-3 py-2.5 rounded-xl text-xs font-extrabold bg-amber-500/15 text-amber-600 dark:text-amber-400 hover:bg-amber-500/25 transition cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-60"
+                  >
+                    <Zap className="w-3.5 h-3.5" />
+                    <span>Pulso 3s</span>
+                  </button>
+                )}
+
+                {esp32Status === 'online' && esp32Telemetry?.lcdEnabled && (
+                  <button
+                    type="button"
+                    onClick={handleWelcomeLcd}
+                    title="Mostrar Bienvenidos A HYDROHOME en el LCD"
+                    className="px-3 py-2.5 rounded-xl text-xs font-extrabold bg-sky-500/15 text-sky-600 dark:text-sky-400 hover:bg-sky-500/25 transition cursor-pointer inline-flex items-center gap-1.5"
+                  >
+                    <Monitor className="w-3.5 h-3.5" />
+                    <span>LCD</span>
+                  </button>
+                )}
+              </div>
             </div>
           </div>
 
@@ -272,7 +576,7 @@ export const PantallaNuevoSistemaFlujo = ({ onFinish }) => {
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-2.5 leading-relaxed">
                   {errorReason ||
-                    'Verifica el Código ESP32 o el nombre de la vivienda ya ha sido agregada'}
+                    'Verifica la Dirección IP del ESP32 o el nombre de la vivienda.'}
                 </p>
 
                 <button

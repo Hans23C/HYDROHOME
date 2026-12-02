@@ -1,9 +1,10 @@
-import React from 'react';
 import { LogOut, ShieldAlert } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { useLanguage } from '../../context/LanguageContext';
 
 export const DialogoCerrarSesion = ({ isOpen, onClose, onConfirm }) => {
   const { isDark, user } = useAuth();
+  const { t } = useLanguage();
 
   if (!isOpen) return null;
 
@@ -31,7 +32,7 @@ export const DialogoCerrarSesion = ({ isOpen, onClose, onConfirm }) => {
             isDark ? 'text-white' : 'text-slate-900'
           }`}
         >
-          ¿Cerrar Sesión de tu Hogar?
+          {t('logout.title')}
         </h3>
 
         <p
@@ -39,11 +40,11 @@ export const DialogoCerrarSesion = ({ isOpen, onClose, onConfirm }) => {
             isDark ? 'text-slate-200' : 'text-slate-700'
           }`}
         >
-          Se cerrará la sesión de{' '}
+          {t('logout.descPrefix')}{' '}
           <span className="font-extrabold text-sky-600 dark:text-sky-400">
-            {user?.name || 'tu cuenta'}
+            {user?.name || t('logout.accountFallback')}
           </span>{' '}
-          en este dispositivo. Tus viviendas seguirán protegidas y monitoreadas automáticamente.
+          {t('logout.descSuffix')}
         </p>
 
         <div
@@ -54,7 +55,7 @@ export const DialogoCerrarSesion = ({ isOpen, onClose, onConfirm }) => {
           }`}
         >
           <ShieldAlert className="w-4.5 h-4.5 shrink-0 text-sky-500" />
-          <span>Telemetría y protección anti-fugas activas 24/7</span>
+          <span>{t('logout.badge')}</span>
         </div>
 
         <div className="grid grid-cols-2 gap-3.5 sm:gap-4">
@@ -66,7 +67,7 @@ export const DialogoCerrarSesion = ({ isOpen, onClose, onConfirm }) => {
                 : 'bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-900'
             }`}
           >
-            Cancelar
+            {t('logout.cancel')}
           </button>
 
           <button
@@ -74,7 +75,7 @@ export const DialogoCerrarSesion = ({ isOpen, onClose, onConfirm }) => {
             className="py-3.5 sm:py-4 px-5 rounded-2xl text-sm sm:text-base font-extrabold bg-rose-600 hover:bg-rose-700 transition active:scale-95 text-white shadow-lg shadow-rose-600/35 cursor-pointer flex items-center justify-center gap-2"
           >
             <LogOut className="w-4.5 h-4.5" />
-            <span>Cerrar Sesión</span>
+            <span>{t('logout.confirm')}</span>
           </button>
         </div>
       </div>

@@ -1,20 +1,20 @@
-import React from 'react';
 import { ChevronUp, ChevronDown } from 'lucide-react';
+import { useLanguage } from '../../context/LanguageContext';
 
 const PERIOD_OPTIONS = [
   {
     id: 'day',
-    label: 'DÍA',
+    labelKey: 'consumption.day',
     image: '/assets/images/Dia.png',
   },
   {
     id: 'week',
-    label: 'SEMANA',
+    labelKey: 'consumption.week',
     image: '/assets/images/Semana.png',
   },
   {
     id: 'month',
-    label: 'MES',
+    labelKey: 'consumption.month',
     image: '/assets/images/Mes.png',
   },
 ];
@@ -25,11 +25,14 @@ export const SelectorPeriodoConsumo = ({
   isCalendarOpen,
   onToggleCalendar,
 }) => {
+  const { t } = useLanguage();
+
   return (
     <div className="w-full">
       <div className="flex items-center bg-white dark:bg-[#0E1A29] rounded-[28px] p-1.5 sm:p-2 shadow-md border border-slate-200/80 dark:border-slate-800 divide-x divide-slate-200/70 dark:divide-slate-800">
         {PERIOD_OPTIONS.map((opt) => {
           const isActive = selectedPeriod === opt.id;
+          const label = t(opt.labelKey);
 
           return (
             <button
@@ -51,13 +54,13 @@ export const SelectorPeriodoConsumo = ({
             >
               <img
                 src={opt.image}
-                alt={opt.label}
+                alt={label}
                 className={`w-7 h-7 sm:w-8 sm:h-8 object-contain shrink-0 transition-transform ${
                   isActive ? 'scale-110' : 'opacity-85'
                 }`}
               />
               <span className="font-black text-[11px] sm:text-xs tracking-wide uppercase">
-                {opt.label}
+                {label}
               </span>
               {isActive && (
                 <span className="text-cyan-600 dark:text-cyan-400 ml-0.5">
