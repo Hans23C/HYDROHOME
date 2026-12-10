@@ -14,7 +14,7 @@ const FRASES_AYUDA_APP_MX = [
   '¿Ocupas ayuda para pedir una pipa desde la app? Pícale aquí 🚚',
   '¿No le entiendes a las gráficas o presión en bar? ¡Pregúntame!',
   '¿Quieres saber cómo cambiar entre Casa Principal y Campo? Dime 🏠',
-  '¿Buscas dónde descargar tu bitácora en Excel? ¡Yo te digo cómo! 📊',
+  '¿Buscas dónde descargar tu bitácora en PDF? ¡Yo te digo cómo! 📄',
   '¿No sabes cómo encender o automatizar la bomba? Échame un grito ⚡',
   "¿Tienes dudas de cómo funciona Hydro Home? ¡Aquí ando pa' ayudarte!",
   '¿Algo de la app no te queda claro? Tócame y lo resolvemos de volada',
@@ -165,7 +165,7 @@ export const BotonFlotanteSoporteIA = ({
   return (
     <div
       onMouseEnter={() => setShowBubble(true)}
-      className={`fixed bottom-24 right-4 z-40 select-none transition-opacity duration-300 ${
+      className={`absolute bottom-24 right-4 z-30 select-none transition-opacity duration-300 ${
         isFadingOut
           ? 'opacity-0 pointer-events-none'
           : 'opacity-100'

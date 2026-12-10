@@ -44,6 +44,8 @@ export const crearCanalHydroHome = async () => {
         importance: 5,
         visibility: 1,
         vibration: true,
+        lights: true,
+        lightColor: '#0284C7',
       });
     }
     canalInicializado = true;
@@ -130,9 +132,10 @@ export const enviarNotificacionTelefono = async ({
             body: cuerpoFinal,
             channelId: HYDROHOME_CHANNEL_ID,
             smallIcon: 'ic_stat_hydrohome',
-            largeIcon: 'ic_launcher',
+            largeIcon: 'logo_hydrohome_notif',
             iconColor: '#0284C7',
-            schedule: { at: new Date(Date.now() + 250) },
+            foreground: true,
+            autoCancel: true,
             extra,
           },
         ],

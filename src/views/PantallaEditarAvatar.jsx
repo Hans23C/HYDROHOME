@@ -165,9 +165,47 @@ export const PantallaEditarAvatar = ({
 
   const handleSave = (e) => {
     e.preventDefault();
+    const cleanName = fullName.trim();
+    const cleanEmail = email.trim();
+    const cleanZip = zipCode.replace(/\D/g, '').slice(0, 5);
+    const cleanPhone = phoneNumber.replace(/[^0-9\s-]/g, '').trim();
+
+    if (!cleanName || cleanName.length < 2) {
+      addToast?.({
+        title: 'Nombre requerido',
+        message: 'Ingresa tu nombre completo antes de guardar.',
+        variant: 'warning',
+        duration: 3200,
+        force: true,
+      });
+      return;
+    }
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      addToast?.({
+        title: 'Correo no válido',
+        message: 'Verifica el formato de tu correo electrónico.',
+        variant: 'warning',
+        duration: 3200,
+        force: true,
+      });
+      return;
+    }
+
+    if (cleanZip && cleanZip.length < 5) {
+      addToast?.({
+        title: 'Código postal incompleto',
+        message: 'El código postal debe tener 5 dígitos numéricos.',
+        variant: 'warning',
+        duration: 3200,
+        force: true,
+      });
+      return;
+    }
+
     setIsSaving(true);
 
-    const parts = fullName.trim().split(' ');
+    const parts = cleanName.split(/\s+/);
     const firstName = parts[0] || 'Usuario';
     const lastName = parts.slice(1).join(' ') || '';
 
@@ -177,11 +215,11 @@ export const PantallaEditarAvatar = ({
         updateUserProfile({
           firstName,
           lastName,
-          name: fullName,
-          email,
-          phone: `${phonePrefix} ${phoneNumber}`,
-          address,
-          zipCode,
+          name: cleanName,
+          email: cleanEmail,
+          phone: `${phonePrefix} ${cleanPhone}`.trim(),
+          address: address.trim(),
+          zipCode: cleanZip,
           stateName,
         });
       }
@@ -199,7 +237,7 @@ export const PantallaEditarAvatar = ({
   };
 
   return (
-    <div className="flex-1 flex flex-col justify-between bg-white dark:bg-[#0B1726] rounded-t-[36px] p-6 sm:p-8 shadow-xl pb-24 transition-colors">
+    <div className="flex-1 flex flex-col justify-between bg-white dark:bg-[#0B1726] rounded-t-[36px] p-6 sm:p-8 shadow-xl pb-[calc(env(safe-area-inset-bottom,0px)+112px)] transition-colors">
       <form onSubmit={handleSave} className="space-y-4 sm:space-y-5">
         {/* Foto de Perfil Squircle con Icono de Cámara central */}
         <InsigniaAvatarPerfil onOpenSelector={onOpenAvatarSelector} />
@@ -245,7 +283,7 @@ export const PantallaEditarAvatar = ({
           <CampoEntradaFlotante
             label={t('editProfile.zipCode')}
             value={zipCode}
-            onChange={(e) => setZipCode(e.target.value)}
+            onChange={(e) => setZipCode(e.target.value.replace(/\D/g, '').slice(0, 5))}
             placeholder="52000"
           />
 

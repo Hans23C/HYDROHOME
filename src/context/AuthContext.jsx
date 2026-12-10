@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import {
   getSavedEsp32Host,
   saveEsp32Host,
@@ -14,6 +14,73 @@ import {
   solicitarPermisoNotificacionesNativas,
   enviarNotificacionTelefono,
 } from '../utils/notificacionesNativas';
+
+export const HYDROHOME_SESSION_KEY = 'hydrohome_session';
+export const SESSION_DURATION_MS = 2 * 60 * 1000; // 120,000 ms (2 minutos exactos)
+
+const RESIDUAL_SESSION_KEYS = [
+  HYDROHOME_SESSION_KEY,
+  'session_token',
+  'user_email',
+  'user_name',
+  'hydro_session_user',
+  'hydro_app_stage',
+  'hydro_active_tab',
+];
+
+export const limpiarClavesSesion = () => {
+  try {
+    RESIDUAL_SESSION_KEYS.forEach((key) => {
+      localStorage.removeItem(key);
+      sessionStorage.removeItem(key);
+    });
+  } catch {
+    // Ignorar error de acceso a almacenamiento
+  }
+};
+
+export const leerSesionVigente = () => {
+  try {
+    const raw = localStorage.getItem(HYDROHOME_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (
+      !parsed ||
+      typeof parsed !== 'object' ||
+      typeof parsed.usuario !== 'string' ||
+      !parsed.usuario.trim() ||
+      typeof parsed.loginAt !== 'number' ||
+      typeof parsed.expiresAt !== 'number' ||
+      !Number.isFinite(parsed.loginAt) ||
+      !Number.isFinite(parsed.expiresAt) ||
+      parsed.expiresAt <= parsed.loginAt
+    ) {
+      return null;
+    }
+    if (Date.now() >= parsed.expiresAt) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+};
+
+export const guardarSesionConExpiracion = (usuario) => {
+  const loginAt = Date.now();
+  const expiresAt = loginAt + SESSION_DURATION_MS;
+  const sessionData = {
+    usuario,
+    loginAt,
+    expiresAt,
+  };
+  try {
+    localStorage.setItem(HYDROHOME_SESSION_KEY, JSON.stringify(sessionData));
+  } catch {
+    // Ignorar error de almacenamiento
+  }
+  return sessionData;
+};
 
 const EMPTY_ESP32_DATA = {
   mode: 'local',
@@ -198,61 +265,90 @@ export const AuthProvider = ({ children }) => {
     localStorage.setItem('hydro_registered_accounts', JSON.stringify(registeredAccounts));
   }, [registeredAccounts]);
 
-  // 2. Sesión del usuario actual (Persistente en localStorage)
-  const [user, setUser] = useState(() => {
-    try {
-      const storedToken = localStorage.getItem('session_token');
-      const userEmail = localStorage.getItem('user_email');
-      const cachedSessionUser = localStorage.getItem('hydro_session_user');
-
-      if (!storedToken) return null;
-
-      if (cachedSessionUser) {
-        const parsed = JSON.parse(cachedSessionUser);
-        if (parsed && parsed.email) {
-          return { ...parsed, token: storedToken };
-        }
-      }
-
-      if (!userEmail) return null;
-
-      const found = registeredAccounts.find(
-        (a) => a.email.toLowerCase() === userEmail.toLowerCase()
-      );
-      if (found) {
-        return {
-          token: storedToken,
-          id: found.id,
-          name: `${found.firstName} ${found.lastName}`.trim(),
-          firstName: found.firstName,
-          lastName: found.lastName,
-          email: found.email,
-          role: found.role || 'titular',
-          roleLabel: found.roleLabel || 'Titular de Cuenta Residencial',
-          avatarStyle: found.avatarStyle || 'clay',
-          avatarSeed: found.avatarSeed || found.firstName,
-          activeSystemId: found.activeSystemId || found.systems?.[0]?.id || 'sys-01',
-        };
-      }
-    } catch (e) {
-      console.error(e);
-    }
-    return null;
-  });
+  // 2. Guardián estricto de autenticación: SIEMPRE inicia en false hasta verificar hydrohome_session
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [sessionChecked, setSessionChecked] = useState(false);
+  const [user, setUser] = useState(null);
+  const [sessionExpiresAt, setSessionExpiresAt] = useState(null);
+  const [mostrandoAnimacionLogin, setMostrandoAnimacionLogin] = useState(false);
 
   // 3. Sistemas vinculados a la cuenta actual
-  const [userSystems, setUserSystems] = useState(() => {
-    if (!user) return INITIAL_DEMO_SYSTEMS;
-    const currentAccount = registeredAccounts.find(
-      (a) => a.email.toLowerCase() === user.email.toLowerCase()
-    );
-    return currentAccount?.systems?.length ? currentAccount.systems : INITIAL_DEMO_SYSTEMS;
-  });
+  const [userSystems, setUserSystems] = useState(INITIAL_DEMO_SYSTEMS);
 
   // ID del sistema activo
-  const [activeSystemId, setActiveSystemId] = useState(() => {
-    return user?.activeSystemId || userSystems[0]?.id || 'sys-01';
-  });
+  const [activeSystemId, setActiveSystemId] = useState('sys-01');
+
+  const registeredAccountsRef = useRef(registeredAccounts);
+  const isAuthenticatedRef = useRef(isAuthenticated);
+  const pendingWelcomeToastRef = useRef(null);
+
+  useEffect(() => {
+    registeredAccountsRef.current = registeredAccounts;
+  }, [registeredAccounts]);
+
+  useEffect(() => {
+    isAuthenticatedRef.current = isAuthenticated;
+  }, [isAuthenticated]);
+
+  // Verificación inicial estricta al arrancar la app (nunca entra sin hydrohome_session vigente)
+  useEffect(() => {
+    let cancelled = false;
+
+    queueMicrotask(() => {
+      if (cancelled) return;
+      const sesion = leerSesionVigente();
+      if (!sesion) {
+        limpiarClavesSesion();
+        setUser(null);
+        setIsAuthenticated(false);
+        setSessionExpiresAt(null);
+        setSessionChecked(true);
+        return;
+      }
+
+      const found = registeredAccountsRef.current.find(
+        (a) => a.email.toLowerCase() === sesion.usuario.trim().toLowerCase()
+      );
+
+      if (!found) {
+        limpiarClavesSesion();
+        setUser(null);
+        setIsAuthenticated(false);
+        setSessionExpiresAt(null);
+        setSessionChecked(true);
+        return;
+      }
+
+      const restoredSystems = found.systems?.length ? found.systems : INITIAL_DEMO_SYSTEMS;
+      const restoredActiveSystemId =
+        found.activeSystemId || restoredSystems[0]?.id || 'sys-01';
+
+      const restoredUser = {
+        token: `token_${sesion.loginAt}`,
+        id: found.id,
+        name: `${found.firstName} ${found.lastName}`.trim(),
+        firstName: found.firstName,
+        lastName: found.lastName,
+        email: found.email,
+        role: found.role || 'titular',
+        roleLabel: found.roleLabel || 'Titular de Cuenta Residencial',
+        avatarStyle: found.avatarStyle || 'clay',
+        avatarSeed: found.avatarSeed || found.firstName,
+        activeSystemId: restoredActiveSystemId,
+      };
+
+      setUser(restoredUser);
+      setUserSystems(restoredSystems);
+      setActiveSystemId(restoredActiveSystemId);
+      setSessionExpiresAt(sesion.expiresAt);
+      setIsAuthenticated(true);
+      setSessionChecked(true);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const activeSystem = userSystems.find((s) => s.id === activeSystemId) || userSystems[0];
 
@@ -532,11 +628,8 @@ export const AuthProvider = ({ children }) => {
 
     setRegisteredAccounts((prev) => [...prev, newAccount]);
 
+    limpiarClavesSesion();
     const token = `token_${Date.now()}`;
-    localStorage.setItem('session_token', token);
-    localStorage.setItem('user_email', cleanEmail);
-    localStorage.setItem('user_name', `${newAccount.firstName} ${newAccount.lastName}`.trim());
-
     const sessionUserObj = {
       token,
       id: newAccount.id,
@@ -551,25 +644,24 @@ export const AuthProvider = ({ children }) => {
       activeSystemId: newSystemId,
     };
 
-    localStorage.setItem('hydro_session_user', JSON.stringify(sessionUserObj));
-    localStorage.setItem('hydro_app_stage', 'tabs');
-    setUser(sessionUserObj);
-
-    setUserSystems([newSystem]);
-    setActiveSystemId(newSystemId);
-    if (notificacionesActivas) {
-      setShowNotificationBanner(true);
-    }
-
-    addToast({
+    pendingWelcomeToastRef.current = {
       title: '¡Cuenta Creada Exitosamente!',
       message: `Bienvenido a Hydro Home, ${firstName}. Sistema "${newSystem.name}" enlazado.`,
       variant: 'success',
       duration: 5000,
-    });
+    };
+
+    setUser(sessionUserObj);
+    setUserSystems([newSystem]);
+    setActiveSystemId(newSystemId);
+    setIsAuthenticated(true);
+    setMostrandoAnimacionLogin(true);
+    if (notificacionesActivas) {
+      setShowNotificationBanner(true);
+    }
   };
 
-  // Iniciar Sesión
+  // Iniciar Sesión (valida credenciales y dispara la animación post-login)
   const login = (email, password) => {
     const cleanEmail = email.trim().toLowerCase();
     const found = registeredAccounts.find(
@@ -580,10 +672,10 @@ export const AuthProvider = ({ children }) => {
       throw new Error('Correo o contraseña incorrectos. Verifica tus datos o usa una cuenta de acceso rápido.');
     }
 
+    limpiarClavesSesion();
     const token = `token_${Date.now()}`;
-    localStorage.setItem('session_token', token);
-    localStorage.setItem('user_email', cleanEmail);
-    localStorage.setItem('user_name', `${found.firstName} ${found.lastName}`.trim());
+    const nextSystems = found.systems?.length ? found.systems : INITIAL_DEMO_SYSTEMS;
+    const nextActiveSystemId = found.activeSystemId || nextSystems[0]?.id || 'sys-01';
 
     const sessionUserObj = {
       token,
@@ -596,45 +688,38 @@ export const AuthProvider = ({ children }) => {
       roleLabel: found.roleLabel || 'Titular de Cuenta Residencial',
       avatarStyle: found.avatarStyle || 'clay',
       avatarSeed: found.avatarSeed || found.firstName,
-      activeSystemId: found.activeSystemId || found.systems?.[0]?.id || 'sys-01',
+      activeSystemId: nextActiveSystemId,
     };
 
-    localStorage.setItem('hydro_session_user', JSON.stringify(sessionUserObj));
-    localStorage.setItem('hydro_app_stage', 'tabs');
-    setUser(sessionUserObj);
+    pendingWelcomeToastRef.current = {
+      title: found.role === 'admin' ? 'Sesión de Administrador Activa' : 'Sesión Iniciada',
+      message: `Hola de nuevo, ${found.firstName}. Monitoreando "${nextSystems[0]?.name || 'Casa'}".`,
+      variant: 'info',
+      duration: 5000,
+    };
 
-    setUserSystems(found.systems?.length ? found.systems : INITIAL_DEMO_SYSTEMS);
-    setActiveSystemId(found.activeSystemId || found.systems?.[0]?.id || 'sys-01');
+    setUser(sessionUserObj);
+    setUserSystems(nextSystems);
+    setActiveSystemId(nextActiveSystemId);
+    setIsAuthenticated(true);
+    setMostrandoAnimacionLogin(true);
 
     // REGLA CLAVE: Si hay notificaciones que no fueron atendidas/vistas, se vuelven a mostrar por 12s
     const hasUnseenNotifs = notifications.some((n) => n.unseen);
     if (hasUnseenNotifs && notificacionesActivas) {
       setShowNotificationBanner(true);
     }
-
-    addToast({
-      title: found.role === 'admin' ? 'Sesión de Administrador Activa' : 'Sesión Iniciada',
-      message: `Hola de nuevo, ${found.firstName}. Monitoreando "${found.systems?.[0]?.name || 'Casa'}".`,
-      variant: 'info',
-      duration: 5000,
-    });
   };
 
-  // Cerrar Sesión (Único punto donde se limpia el almacenamiento local de sesión)
-  const logout = () => {
-    localStorage.removeItem('session_token');
-    localStorage.removeItem('user_email');
-    localStorage.removeItem('user_name');
-    localStorage.removeItem('hydro_session_user');
-    localStorage.removeItem('hydro_app_stage');
-    localStorage.removeItem('hydro_active_tab');
+  // Cerrar Sesión manual (elimina por completo hydrohome_session y claves residuales)
+  const logout = useCallback(() => {
+    limpiarClavesSesion();
+    pendingWelcomeToastRef.current = null;
     setUser(null);
-
-    const hasUnseen = notifications.some((n) => n.unseen);
-    if (hasUnseen && notificacionesActivas) {
-      setShowNotificationBanner(true);
-    }
-  };
+    setIsAuthenticated(false);
+    setSessionExpiresAt(null);
+    setMostrandoAnimacionLogin(false);
+  }, []);
 
   // =========================================================================
   // GESTIÓN MULTISISTEMA (Viviendas múltiples bajo la misma cuenta)
@@ -643,13 +728,7 @@ export const AuthProvider = ({ children }) => {
   const syncSessionActiveSystem = (nextSystemId) => {
     setUser((prev) => {
       if (!prev) return prev;
-      const updated = { ...prev, activeSystemId: nextSystemId };
-      try {
-        localStorage.setItem('hydro_session_user', JSON.stringify(updated));
-      } catch {
-        // Ignorar error de almacenamiento
-      }
-      return updated;
+      return { ...prev, activeSystemId: nextSystemId };
     });
   };
 
@@ -1110,6 +1189,102 @@ export const AuthProvider = ({ children }) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
+  // Finaliza la animación post-login y arranca el reloj exacto de 2 minutos (120,000 ms)
+  const finalizarAnimacionLogin = useCallback(() => {
+    setMostrandoAnimacionLogin(false);
+    if (user?.email) {
+      const sesion = guardarSesionConExpiracion(user.email);
+      setSessionExpiresAt(sesion.expiresAt);
+    }
+    if (pendingWelcomeToastRef.current) {
+      const pending = pendingWelcomeToastRef.current;
+      pendingWelcomeToastRef.current = null;
+      addToast(pending);
+    }
+  }, [user, addToast]);
+
+  // Cierre automático por expiración de 2 minutos (limpia localStorage y muestra aviso discreto)
+  const cerrarSesionAutomatica = useCallback(() => {
+    if (!isAuthenticatedRef.current) return;
+    isAuthenticatedRef.current = false;
+    limpiarClavesSesion();
+    pendingWelcomeToastRef.current = null;
+    setUser(null);
+    setIsAuthenticated(false);
+    setSessionExpiresAt(null);
+    setMostrandoAnimacionLogin(false);
+
+    addToast({
+      title: 'Sesión expirada',
+      message: 'Tu sesión expiró por seguridad (2 min). Inicia sesión nuevamente.',
+      variant: 'warning',
+      duration: 4500,
+      force: true,
+    });
+  }, [addToast]);
+
+  // Verificador central de expiración (revisa hydrohome_session y sessionExpiresAt)
+  const verificarExpiracionSesion = useCallback(() => {
+    if (!isAuthenticatedRef.current) return;
+    const sesion = leerSesionVigente();
+    const ahora = Date.now();
+    if (!sesion || ahora >= sesion.expiresAt || (sessionExpiresAt && ahora >= sessionExpiresAt)) {
+      cerrarSesionAutomatica();
+    }
+  }, [cerrarSesionAutomatica, sessionExpiresAt]);
+
+  // Temporizador en primer plano (cada 1000 ms) + reanudación desde segundo plano en Android/WebView
+  useEffect(() => {
+    if (!isAuthenticated || mostrandoAnimacionLogin) return undefined;
+
+    const intervalId = setInterval(() => {
+      verificarExpiracionSesion();
+    }, 1000);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        verificarExpiracionSesion();
+      }
+    };
+
+    const handleResume = () => {
+      verificarExpiracionSesion();
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('focus', handleResume);
+    window.addEventListener('pageshow', handleResume);
+
+    // Soporte nativo de reanudación en Capacitor Android (sin romper si @capacitor/app no está instalado)
+    let capacitorAppHandle = null;
+    const capApp = typeof window !== 'undefined' ? window.Capacitor?.Plugins?.App : null;
+    if (capApp && typeof capApp.addListener === 'function') {
+      Promise.resolve(
+        capApp.addListener('appStateChange', ({ isActive }) => {
+          if (isActive) {
+            verificarExpiracionSesion();
+          }
+        })
+      )
+        .then((handle) => {
+          capacitorAppHandle = handle;
+        })
+        .catch(() => {
+          // Ignorar si el plugin nativo no está disponible
+        });
+    }
+
+    return () => {
+      clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('focus', handleResume);
+      window.removeEventListener('pageshow', handleResume);
+      if (capacitorAppHandle && typeof capacitorAppHandle.remove === 'function') {
+        capacitorAppHandle.remove();
+      }
+    };
+  }, [isAuthenticated, mostrandoAnimacionLogin, verificarExpiracionSesion]);
+
   const updateAvatar = (style, seed) => {
     if (!user) return;
     const updatedUser = { ...user, avatarStyle: style, avatarSeed: seed };
@@ -1122,11 +1297,6 @@ export const AuthProvider = ({ children }) => {
         return acc;
       })
     );
-    try {
-      localStorage.setItem('hydro_session_user', JSON.stringify(updatedUser));
-    } catch {
-      // Ignorar error de almacenamiento
-    }
   };
 
   const updateUserProfile = (profileData) => {
@@ -1141,12 +1311,18 @@ export const AuthProvider = ({ children }) => {
         return acc;
       })
     );
-    try {
-      localStorage.setItem('hydro_session_user', JSON.stringify(updated));
-      if (updated.email) localStorage.setItem('user_email', updated.email);
-      if (updated.name) localStorage.setItem('user_name', updated.name);
-    } catch {
-      // Ignorar error de almacenamiento
+    if (updated.email) {
+      const sesionActual = leerSesionVigente();
+      if (sesionActual) {
+        try {
+          localStorage.setItem(
+            HYDROHOME_SESSION_KEY,
+            JSON.stringify({ ...sesionActual, usuario: updated.email })
+          );
+        } catch {
+          // Ignorar error de almacenamiento
+        }
+      }
     }
   };
 
@@ -1214,6 +1390,12 @@ export const AuthProvider = ({ children }) => {
     <AuthContext.Provider
       value={{
         user,
+        isAuthenticated,
+        sessionChecked,
+        sessionExpiresAt,
+        mostrandoAnimacionLogin,
+        finalizarAnimacionLogin,
+        cerrarSesionAutomatica,
         userSystems,
         activeSystem,
         activeSystemId,

@@ -220,7 +220,7 @@ export const PantallaConsumo = () => {
   }, [selectedPeriod, isEnglish]);
 
   return (
-    <div className="flex-1 flex flex-col bg-white dark:bg-[#0B1726] rounded-t-[36px] p-5 sm:p-7 pb-24 shadow-xl text-slate-800 dark:text-slate-100">
+    <div className="flex-1 flex flex-col bg-white dark:bg-[#0B1726] rounded-t-[36px] p-5 sm:p-7 pb-[calc(env(safe-area-inset-bottom,0px)+112px)] shadow-xl text-slate-800 dark:text-slate-100">
       {/* 1. Selector Superior (Día / Semana / Mes) + Calendario Dinámico */}
       <div className="pt-2 pb-5 border-b border-slate-100 dark:border-slate-800">
         <div className="w-full rounded-2xl p-4 mb-4 relative overflow-hidden bg-gradient-to-r from-sky-50 via-cyan-50 to-blue-50 dark:from-blue-600/25 dark:via-cyan-500/20 dark:to-indigo-600/25 border border-cyan-400/45 dark:border-cyan-400/40 shadow-lg shadow-cyan-500/10">

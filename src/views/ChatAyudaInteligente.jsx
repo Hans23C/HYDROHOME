@@ -1391,10 +1391,10 @@ export const ChatAyudaInteligente = ({
             <div ref={messagesEndRef} />
           </div>
 
-          {/* Barra de entrada fija sobre la Bottom Navbar */}
+          {/* Barra de entrada fija sobre la Bottom Navbar (despeja el notch elevado) */}
           <div
             ref={quickMenuContainerRef}
-            className="relative flex-shrink-0 w-full bg-white dark:bg-[#0B1726] border-t border-slate-100 dark:border-slate-800/80 px-4 pt-2.5 pb-6 z-30"
+            className="relative flex-shrink-0 w-full bg-white dark:bg-[#0B1726] border-t border-slate-100 dark:border-slate-800/80 px-4 pt-2.5 pb-[calc(env(safe-area-inset-bottom,0px)+44px)] z-30"
           >
             {/* Menú desplegable de Consultas Rápidas */}
             <AnimatePresence>

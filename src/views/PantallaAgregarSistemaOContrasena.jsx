@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { motion } from 'motion/react';
 import { Eye, EyeOff, Check, Delete, Home, Key } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -26,8 +26,15 @@ export const PantallaAgregarSistemaOContrasena = ({
   const [systemCapacity, setSystemCapacity] = useState('5000');
   const [systemDeviceId, setSystemDeviceId] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const submitTimerRef = useRef(null);
 
-  const passwordsMatch = newPassword.length > 0 && newPassword === confirmPassword;
+  useEffect(() => {
+    return () => {
+      if (submitTimerRef.current) clearTimeout(submitTimerRef.current);
+    };
+  }, []);
+
+  const passwordsMatch = newPassword.length >= 5 && newPassword === confirmPassword;
 
   const handleKeyPress = (num) => {
     if (activeField === 'current') {
@@ -51,18 +58,40 @@ export const PantallaAgregarSistemaOContrasena = ({
 
   const handleSavePassword = (e) => {
     e?.preventDefault();
+    if (!currentPassword.trim()) {
+      addToast({
+        title: 'Contraseña actual requerida',
+        message: 'Ingresa tu contraseña actual para continuar.',
+        variant: 'warning',
+        duration: 3500,
+        force: true,
+      });
+      return;
+    }
+    if (newPassword.length < 5) {
+      addToast({
+        title: 'Contraseña muy corta',
+        message: 'La nueva contraseña debe tener al menos 5 caracteres.',
+        variant: 'warning',
+        duration: 3500,
+        force: true,
+      });
+      return;
+    }
     if (!passwordsMatch) {
       addToast({
         title: 'Error de Contraseña',
         message: 'Las contraseñas no coinciden. Por favor verifica.',
         variant: 'danger',
         duration: 3500,
+        force: true,
       });
       return;
     }
 
     setIsSubmitting(true);
-    setTimeout(() => {
+    if (submitTimerRef.current) clearTimeout(submitTimerRef.current);
+    submitTimerRef.current = setTimeout(() => {
       setIsSubmitting(false);
       addToast({
         title: 'Contraseña Actualizada',
@@ -79,11 +108,12 @@ export const PantallaAgregarSistemaOContrasena = ({
     if (!systemName.trim()) return;
 
     setIsSubmitting(true);
-    setTimeout(() => {
+    if (submitTimerRef.current) clearTimeout(submitTimerRef.current);
+    submitTimerRef.current = setTimeout(() => {
       linkNewSystem({
         name: systemName.trim(),
         address: systemAddress.trim(),
-        capacity: Number(systemCapacity),
+        capacity: Math.max(200, Number(systemCapacity) || 5000),
         deviceId: systemDeviceId.trim() || `ESP32-HYDRO-${Math.floor(1000 + Math.random() * 9000)}`,
       });
 
@@ -100,7 +130,7 @@ export const PantallaAgregarSistemaOContrasena = ({
   };
 
   return (
-    <div className="flex-1 flex flex-col justify-between bg-white dark:bg-[#0B1726] rounded-t-[36px] p-6 sm:p-8 shadow-xl pb-24 transition-colors">
+    <div className="flex-1 flex flex-col justify-between bg-white dark:bg-[#0B1726] rounded-t-[36px] p-6 sm:p-8 shadow-xl pb-[calc(env(safe-area-inset-bottom,0px)+112px)] transition-colors">
       <div>
         {/* Selector de Modo: Password (Diseño Fiel) vs Enlazar Sistema IoT (Lógica Fiel) */}
         <div className="flex items-center justify-center p-1 rounded-2xl bg-slate-100 dark:bg-slate-800/80 mb-5 max-w-xs mx-auto">

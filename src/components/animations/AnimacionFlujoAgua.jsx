@@ -77,6 +77,20 @@ const IconoFlujoTuberia = ({ active }) => {
   );
 };
 
+const safeRoundRect = (ctx, x, y, w, h, r) => {
+  if (typeof ctx.roundRect === 'function') {
+    ctx.roundRect(x, y, w, h, r);
+    return;
+  }
+  const rad = Math.min(r, w / 2, h / 2);
+  ctx.moveTo(x + rad, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rad);
+  ctx.arcTo(x + w, y + h, x, y + h, rad);
+  ctx.arcTo(x, y + h, x, y, rad);
+  ctx.arcTo(x, y, x + w, y, rad);
+  ctx.closePath();
+};
+
 export const AnimacionFlujoAgua = ({
   initialFlowing = true,
   pressure = 3.2,
@@ -107,13 +121,6 @@ export const AnimacionFlujoAgua = ({
     };
     updateSize();
 
-    const resizeObserver = new ResizeObserver(() => {
-      updateSize();
-    });
-    if (canvas.parentElement) {
-      resizeObserver.observe(canvas.parentElement);
-    }
-
     const render = () => {
       if (isFlowing) {
         phaseRef.current = (phaseRef.current + 0.04) % 1.0;
@@ -129,7 +136,7 @@ export const AnimacionFlujoAgua = ({
 
       ctx.save();
       ctx.beginPath();
-      ctx.roundRect(4, pipeY, Math.max(20, width - 8), pipeH, radius);
+      safeRoundRect(ctx, 4, pipeY, Math.max(20, width - 8), pipeH, radius);
       ctx.fillStyle = document.documentElement.classList.contains('dark') ? '#091624' : '#E2E8F0';
       ctx.fill();
       ctx.clip();
@@ -162,15 +169,29 @@ export const AnimacionFlujoAgua = ({
       ctx.restore();
 
       ctx.beginPath();
-      ctx.roundRect(4, pipeY, Math.max(20, width - 8), pipeH, radius);
+      safeRoundRect(ctx, 4, pipeY, Math.max(20, width - 8), pipeH, radius);
       ctx.lineWidth = 1.8;
       ctx.strokeStyle = document.documentElement.classList.contains('dark')
         ? 'rgba(56, 189, 248, 0.45)'
         : 'rgba(8, 127, 173, 0.4)';
       ctx.stroke();
 
-      animFrameRef.current = requestAnimationFrame(render);
+      // Solo mantener el bucle a 60 FPS cuando hay flujo activo (ahorro de batería/CPU en pausa)
+      if (isFlowing) {
+        animFrameRef.current = requestAnimationFrame(render);
+      } else {
+        animFrameRef.current = null;
+      }
     };
+
+    const handleResize = () => {
+      updateSize();
+      if (!isFlowing) render();
+    };
+    const resizeObserver = new ResizeObserver(handleResize);
+    if (canvas.parentElement) {
+      resizeObserver.observe(canvas.parentElement);
+    }
 
     render();
 

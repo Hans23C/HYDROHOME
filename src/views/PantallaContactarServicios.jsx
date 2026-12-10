@@ -605,6 +605,11 @@ export const PantallaContactarServicios = () => {
       return;
     }
 
+    if (cpLimpio && cpLimpio.length < 5) {
+      setErrorDireccion('El Código Postal debe contener exactamente 5 dígitos.');
+      return;
+    }
+
     guardarUbicacionPersistente({
       direccion: direccionLimpia,
       municipio: municipioLimpio,
@@ -656,7 +661,7 @@ export const PantallaContactarServicios = () => {
   return (
     <div
       ref={scrollContainerRef}
-      className="flex-1 min-h-0 w-full min-w-0 overflow-y-auto overflow-x-hidden pb-24 overscroll-y-none bg-white dark:bg-[#0B1726] rounded-t-[36px] px-4 sm:px-6 pt-6 transition-colors no-scrollbar"
+      className="flex-1 min-h-0 w-full min-w-0 overflow-y-auto overflow-x-hidden pb-[calc(env(safe-area-inset-bottom,0px)+112px)] overscroll-y-none bg-white dark:bg-[#0B1726] rounded-t-[36px] px-4 sm:px-6 pt-6 transition-colors no-scrollbar"
     >
       {/* ================================================================= */}
       {/* SECCIÓN 1: DESCUENTOS (CARRUSEL HORIZONTAL FLUIDO 60 FPS)         */}

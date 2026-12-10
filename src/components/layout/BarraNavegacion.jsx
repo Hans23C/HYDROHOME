@@ -84,22 +84,22 @@ export const BarraNavegacion = ({
                       initial={{ scale: 0.9, y: 4 }}
                       animate={{ scale: 1.05, y: 0 }}
                       whileTap={{ scale: 0.95 }}
-                      className="w-13 h-13 -mt-7 rounded-full bg-white flex items-center justify-center shadow-lg shadow-black/40 border-2 border-white/25"
+                      className="w-13 h-13 -mt-7 rounded-full bg-white flex items-center justify-center shadow-lg shadow-cyan-500/30 ring-2 ring-cyan-400/40"
                       transition={{ type: 'spring', stiffness: 420, damping: 28 }}
                     >
-                      <Icon className="w-6 h-6 text-[#FF5B22] stroke-[2.4]" />
+                      <Icon className="w-6 h-6 text-sky-600 stroke-[2.4]" />
                     </motion.div>
 
-                    <span className="text-[11px] font-bold text-white mt-1.5 tracking-tight drop-shadow-sm">
+                    <span className="text-[11px] font-bold text-white mt-1.5 tracking-wide drop-shadow-sm">
                       {tab.label}
                     </span>
                   </div>
                 ) : (
                   <div className="flex flex-col items-center justify-center py-1.5 transition-transform group-hover:scale-105 active:scale-95">
                     <div className="relative">
-                      <Icon className="w-5.5 h-5.5 text-white/90 group-hover:text-white transition-colors stroke-[2] drop-shadow-xs" />
+                      <Icon className="w-5.5 h-5.5 text-white/80 group-hover:text-cyan-200 transition-colors stroke-[2] drop-shadow-xs" />
                       {tab.hasBadge && (
-                        <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-[#FF5B22]" />
+                        <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-cyan-400 shadow-[0_0_6px_rgba(34,211,238,0.85)]" />
                       )}
                     </div>
                     {/* Espaciador para alinear con la pestaña activa */}

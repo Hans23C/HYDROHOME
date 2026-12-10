@@ -70,6 +70,20 @@ const IconoCisterna3D = () => {
   );
 };
 
+const safeRoundRect = (ctx, x, y, w, h, r) => {
+  if (typeof ctx.roundRect === 'function') {
+    ctx.roundRect(x, y, w, h, r);
+    return;
+  }
+  const rad = Math.min(r, w / 2, h / 2);
+  ctx.moveTo(x + rad, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rad);
+  ctx.arcTo(x + w, y + h, x, y + h, rad);
+  ctx.arcTo(x, y + h, x, y, rad);
+  ctx.arcTo(x, y, x + w, y, rad);
+  ctx.closePath();
+};
+
 export const AnimacionNivelCisterna = ({
   initialLevel = 0.68,
   capacity = 5000,
@@ -130,7 +144,7 @@ export const AnimacionNivelCisterna = ({
 
       ctx.save();
       ctx.beginPath();
-      ctx.roundRect(paddingX, paddingY, tankWidth, tankHeight, radius);
+      safeRoundRect(ctx, paddingX, paddingY, tankWidth, tankHeight, radius);
       ctx.fillStyle = document.documentElement.classList.contains('dark') ? '#091624' : '#E2E8F0';
       ctx.fill();
       ctx.clip();
@@ -205,7 +219,7 @@ export const AnimacionNivelCisterna = ({
       ctx.restore();
 
       ctx.beginPath();
-      ctx.roundRect(paddingX, paddingY, tankWidth, tankHeight, radius);
+      safeRoundRect(ctx, paddingX, paddingY, tankWidth, tankHeight, radius);
       ctx.lineWidth = 2;
       ctx.strokeStyle = document.documentElement.classList.contains('dark')
         ? 'rgba(56, 189, 248, 0.45)'
@@ -215,7 +229,7 @@ export const AnimacionNivelCisterna = ({
       const capWidth = 42;
       const capHeight = 8;
       ctx.beginPath();
-      ctx.roundRect(paddingX + tankWidth / 2 - capWidth / 2, paddingY - 5, capWidth, capHeight, 4);
+      safeRoundRect(ctx, paddingX + tankWidth / 2 - capWidth / 2, paddingY - 5, capWidth, capHeight, 4);
       ctx.fillStyle = '#38BDF8';
       ctx.fill();
 

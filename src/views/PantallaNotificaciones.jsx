@@ -554,7 +554,7 @@ export const PantallaNotificaciones = ({
   };
 
   return (
-    <div className="flex-1 flex flex-col bg-slate-50 dark:bg-[#0B1420] rounded-t-[36px] px-4 sm:px-6 pt-6 pb-[calc(env(safe-area-inset-bottom,0px)+96px)] shadow-xl transition-colors">
+    <div className="flex-1 flex flex-col bg-slate-50 dark:bg-[#0B1420] rounded-t-[36px] px-4 sm:px-6 pt-6 pb-[calc(env(safe-area-inset-bottom,0px)+112px)] shadow-xl transition-colors">
       {/* Aviso discreto si el usuario silenció las notificaciones en Mi Perfil */}
       {!notificacionesActivas && (
         <div className="mb-4 px-3.5 py-2.5 rounded-2xl bg-slate-200/75 dark:bg-slate-800/80 border border-slate-300/70 dark:border-slate-700/80 flex items-center gap-2.5 text-xs font-medium text-slate-600 dark:text-slate-300">

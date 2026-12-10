@@ -2,6 +2,9 @@
 // Genera el reporte oficial multipágina con logotipo, ficha de vivienda, KPIs, gráficas HiDPI y tablas Día/Semana/Mes
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { Capacitor } from '@capacitor/core';
+import { Filesystem, Directory } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
 
 const STORAGE_KEY = 'hydro_home_lecturas_v2';
 
@@ -1382,13 +1385,19 @@ const detectarEntornoHibrido = () => {
   }
 
   const ua = navigator.userAgent || '';
-  const cap = window.Capacitor;
-  const isCapacitor = Boolean(
-    cap &&
-      (typeof cap.isNativePlatform === 'function'
-        ? cap.isNativePlatform()
-        : Boolean(cap.Plugins?.Filesystem))
-  );
+  const isCapacitor = (() => {
+    try {
+      return Boolean(Capacitor?.isNativePlatform?.());
+    } catch {
+      const cap = window.Capacitor;
+      return Boolean(
+        cap &&
+          (typeof cap.isNativePlatform === 'function'
+            ? cap.isNativePlatform()
+            : Boolean(cap.Plugins?.Filesystem))
+      );
+    }
+  })();
   const isCordova = Boolean(
     window.cordova && typeof window.resolveLocalFileSystemURL === 'function'
   );
@@ -1442,19 +1451,14 @@ const dispararDescargaEnlace = (href, nombreArchivo) => {
   }, 300);
 };
 
-// Caso A: Capacitor nativo (window.Capacitor.Plugins.Filesystem + Share / FileOpener)
+// Caso A: Capacitor nativo (@capacitor/filesystem + @capacitor/share oficiales)
 const guardarConCapacitor = async ({ pdfBase64, nombreArchivo, titulo }) => {
-  const plugins = window?.Capacitor?.Plugins;
-  const Filesystem = plugins?.Filesystem;
-  const Share = plugins?.Share;
-  const FileOpener = plugins?.FileOpener || plugins?.FileOpener2;
-
-  if (!Filesystem || typeof Filesystem.writeFile !== 'function') {
+  if (!pdfBase64 || typeof Filesystem?.writeFile !== 'function') {
     return { handled: false };
   }
 
   let uri = null;
-  const directorios = ['CACHE', 'DOCUMENTS'];
+  const directorios = [Directory.Cache, Directory.Documents];
   for (const directory of directorios) {
     try {
       const resultado = await Filesystem.writeFile({
@@ -1476,12 +1480,13 @@ const guardarConCapacitor = async ({ pdfBase64, nombreArchivo, titulo }) => {
     return { handled: false };
   }
 
-  if (Share && typeof Share.share === 'function') {
+  if (typeof Share?.share === 'function') {
     try {
       await Share.share({
         title: titulo,
         text: 'Bitácora oficial de telemetría y consumo Hydro Home (.pdf)',
         url: uri,
+        files: [uri],
         dialogTitle: 'Guardar o abrir Bitácora PDF',
       });
       return { handled: true, method: 'capacitor-share', uri, nombreArchivo };
@@ -1492,6 +1497,8 @@ const guardarConCapacitor = async ({ pdfBase64, nombreArchivo, titulo }) => {
     }
   }
 
+  const plugins = window?.Capacitor?.Plugins;
+  const FileOpener = plugins?.FileOpener || plugins?.FileOpener2;
   if (FileOpener && typeof FileOpener.open === 'function') {
     try {
       await FileOpener.open({ filePath: uri, contentType: 'application/pdf' });

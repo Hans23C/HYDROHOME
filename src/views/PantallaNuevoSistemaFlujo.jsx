@@ -183,6 +183,23 @@ export const PantallaNuevoSistemaFlujo = ({ onFinish }) => {
       return;
     }
 
+    if (trimmedCp.length !== 5) {
+      setErrorReason('El Código Postal debe tener exactamente 5 dígitos numéricos (ej. 52600).');
+      setShowErrorModal(true);
+      return;
+    }
+
+    const cleanHostNoScheme = trimmedIp.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+    const isValidHost =
+      /^(\d{1,3}\.){3}\d{1,3}(:\d{1,5})?$/.test(cleanHostNoScheme) ||
+      /^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+(:\d{1,5})?$/.test(cleanHostNoScheme);
+
+    if (!isValidHost) {
+      setErrorReason('Ingresa una dirección IP o host local válido del ESP32 (ej. 192.168.1.50 o hydrohome.local).');
+      setShowErrorModal(true);
+      return;
+    }
+
     const isDuplicateName = userSystems.some(
       (s) => (s.name || '').trim().toLowerCase() === trimmedName.toLowerCase()
     );
@@ -214,7 +231,7 @@ export const PantallaNuevoSistemaFlujo = ({ onFinish }) => {
 
   if (step === 'success') {
     return (
-      <div className="flex-1 flex flex-col bg-white dark:bg-[#0B1726] rounded-t-[36px] p-4 sm:p-6 shadow-xl pb-24 text-slate-800 dark:text-slate-100">
+      <div className="flex-1 flex flex-col bg-white dark:bg-[#0B1726] rounded-t-[36px] p-4 sm:p-6 shadow-xl pb-[calc(env(safe-area-inset-bottom,0px)+112px)] text-slate-800 dark:text-slate-100">
         <GlowingBlueBox
           isGenerating={true}
           glowColor="good"
@@ -274,7 +291,7 @@ export const PantallaNuevoSistemaFlujo = ({ onFinish }) => {
   }
 
   return (
-    <div className="flex-1 flex flex-col justify-between bg-white dark:bg-[#0B1726] rounded-t-[36px] p-6 sm:p-8 shadow-xl pb-24 text-slate-800 dark:text-slate-100 relative">
+    <div className="flex-1 flex flex-col justify-between bg-white dark:bg-[#0B1726] rounded-t-[36px] p-6 sm:p-8 shadow-xl pb-[calc(env(safe-area-inset-bottom,0px)+112px)] text-slate-800 dark:text-slate-100 relative">
       <div className="max-w-md w-full mx-auto">
         {/* Pestañas alternables: Personal / Negocio */}
         <div className="flex items-center p-1.5 rounded-2xl bg-slate-100 dark:bg-[#132235] border border-slate-200/70 dark:border-slate-800 mb-7">

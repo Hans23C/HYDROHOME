@@ -1,12 +1,80 @@
-import React, { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   ArrowLeft,
   Eye,
   EyeOff,
+  AlertCircle,
+  CheckCircle2,
+  Check,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { ParticulasAgua } from '../components/common/ParticulasAgua';
+
+const FULL_NAME_REGEX = /^[a-zA-ZÁÉÍÓÚáéíóúÑñÜü\s]+$/;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[a-zA-Z]{2,}$/;
+
+const INITIAL_REGISTER_TOUCHED = {
+  fullName: false,
+  email: false,
+  password: false,
+  confirmPassword: false,
+};
+
+const validateFullName = (value) => {
+  const trimmed = value.trim();
+  if (!trimmed || !FULL_NAME_REGEX.test(trimmed)) {
+    return 'Ingresa tu nombre completo (nombre y apellido, solo letras)';
+  }
+  const words = trimmed.split(/\s+/).filter(Boolean);
+  if (words.length < 2 || words.some((word) => word.length < 2)) {
+    return 'Ingresa tu nombre completo (nombre y apellido, solo letras)';
+  }
+  return '';
+};
+
+const validateEmail = (value) => {
+  if (!value || !EMAIL_REGEX.test(value) || value.includes('..')) {
+    return 'Ingresa un correo electrónico válido (ej. usuario@dominio.com)';
+  }
+  return '';
+};
+
+const getPasswordChecks = (value) => ({
+  hasUpper: /[A-Z]/.test(value),
+  hasNumber: /[0-9]/.test(value),
+  hasSpecial: /[^A-Za-z0-9\s]/.test(value),
+  hasMinLength: value.length >= 8,
+});
+
+const validatePassword = (value) => {
+  const checks = getPasswordChecks(value);
+  const missing = [];
+  if (!checks.hasUpper) missing.push('1 mayúscula');
+  if (!checks.hasNumber) missing.push('1 número');
+  if (!checks.hasSpecial) missing.push('1 carácter especial');
+  if (!checks.hasMinLength) missing.push('mínimo 8 caracteres');
+
+  if (missing.length === 0) return '';
+
+  if (missing.length === 1) {
+    if (missing[0] === 'mínimo 8 caracteres') {
+      return 'Debe tener mínimo 8 caracteres';
+    }
+    return `Debe incluir al menos ${missing[0]}`;
+  }
+
+  const last = missing[missing.length - 1];
+  const rest = missing.slice(0, -1).join(', ');
+  return `Debe incluir al menos ${rest} y ${last}`;
+};
+
+const validateConfirmPassword = (confirmValue, passwordValue, passwordError) => {
+  if (!confirmValue || passwordError || confirmValue !== passwordValue) {
+    return 'Las contraseñas no coinciden';
+  }
+  return '';
+};
 
 export const PantallaIniciarSesion = ({ onLoginSuccess }) => {
   const { login, registerUser } = useAuth();
@@ -20,14 +88,71 @@ export const PantallaIniciarSesion = ({ onLoginSuccess }) => {
   const [showPassword, setShowPassword] = useState(false);
 
   // Campos de registro
-  const [username, setUsername] = useState('');
+  const [fullName, setFullName] = useState('');
   const [registerEmail, setRegisterEmail] = useState('');
   const [registerPassword, setRegisterPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showRegisterPassword, setShowRegisterPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [registerTouched, setRegisterTouched] = useState(INITIAL_REGISTER_TOUCHED);
   const [agreeTerms, setAgreeTerms] = useState(true);
+
+  // Referencias para enfocar automáticamente el primer campo inválido al enviar
+  const fullNameInputRef = useRef(null);
+  const registerEmailInputRef = useRef(null);
+  const registerPasswordInputRef = useRef(null);
+  const confirmPasswordInputRef = useRef(null);
 
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const authTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (authTimerRef.current) clearTimeout(authTimerRef.current);
+    };
+  }, []);
+
+  // Validaciones en tiempo real del formulario Crear Cuenta
+  const fullNameError = validateFullName(fullName);
+  const registerEmailError = validateEmail(registerEmail);
+  const passwordChecks = getPasswordChecks(registerPassword);
+  const registerPasswordError = validatePassword(registerPassword);
+  const confirmPasswordError = validateConfirmPassword(
+    confirmPassword,
+    registerPassword,
+    registerPasswordError
+  );
+
+  const isFullNameInvalid = registerTouched.fullName && Boolean(fullNameError);
+  const isFullNameValid = registerTouched.fullName && !fullNameError;
+
+  const isRegisterEmailInvalid = registerTouched.email && Boolean(registerEmailError);
+  const isRegisterEmailValid = registerTouched.email && !registerEmailError;
+
+  const isRegisterPasswordInvalid = registerTouched.password && Boolean(registerPasswordError);
+  const isRegisterPasswordValid = registerTouched.password && !registerPasswordError;
+
+  const isConfirmPasswordInvalid =
+    registerTouched.confirmPassword && Boolean(confirmPasswordError);
+  const isConfirmPasswordValid =
+    registerTouched.confirmPassword && !confirmPasswordError;
+
+  const isRegisterFormValid =
+    !fullNameError &&
+    !registerEmailError &&
+    !registerPasswordError &&
+    !confirmPasswordError &&
+    agreeTerms;
+
+  const markRegisterFieldTouched = (field) => {
+    setRegisterTouched((prev) => (prev[field] ? prev : { ...prev, [field]: true }));
+  };
+
+  const resetRegisterFeedback = () => {
+    setRegisterTouched(INITIAL_REGISTER_TOUCHED);
+    setError('');
+  };
 
   // Login normal
   const handleLogin = (e) => {
@@ -40,7 +165,8 @@ export const PantallaIniciarSesion = ({ onLoginSuccess }) => {
     }
 
     setIsLoading(true);
-    setTimeout(() => {
+    if (authTimerRef.current) clearTimeout(authTimerRef.current);
+    authTimerRef.current = setTimeout(() => {
       try {
         login(email.trim(), password);
         setIsLoading(false);
@@ -52,23 +178,45 @@ export const PantallaIniciarSesion = ({ onLoginSuccess }) => {
     }, 400);
   };
 
-  // Registro normal
+  // Registro normal con validaciones estrictas
   const handleRegister = (e) => {
     if (e) e.preventDefault();
     setError('');
 
-    if (!username.trim() || !registerEmail.trim() || !registerPassword.trim()) {
-      setError('Por favor completa todos los campos.');
+    // Marcar inmediatamente todas las casillas para resaltar en rojo cualquier campo inválido
+    setRegisterTouched({
+      fullName: true,
+      email: true,
+      password: true,
+      confirmPassword: true,
+    });
+
+    const currentFullNameError = validateFullName(fullName);
+    const currentEmailError = validateEmail(registerEmail);
+    const currentPasswordError = validatePassword(registerPassword);
+    const currentConfirmPasswordError = validateConfirmPassword(
+      confirmPassword,
+      registerPassword,
+      currentPasswordError
+    );
+
+    if (currentFullNameError) {
+      fullNameInputRef.current?.focus();
       return;
     }
 
-    if (registerPassword.length < 5) {
-      setError('La contraseña debe tener al menos 5 caracteres.');
+    if (currentEmailError) {
+      registerEmailInputRef.current?.focus();
       return;
     }
 
-    if (registerPassword !== confirmPassword) {
-      setError('Las contraseñas no coinciden.');
+    if (currentPasswordError) {
+      registerPasswordInputRef.current?.focus();
+      return;
+    }
+
+    if (currentConfirmPasswordError) {
+      confirmPasswordInputRef.current?.focus();
       return;
     }
 
@@ -78,11 +226,13 @@ export const PantallaIniciarSesion = ({ onLoginSuccess }) => {
     }
 
     setIsLoading(true);
-    setTimeout(() => {
+    if (authTimerRef.current) clearTimeout(authTimerRef.current);
+    authTimerRef.current = setTimeout(() => {
       try {
-        const parts = username.trim().split(' ');
-        const firstName = parts[0] || username.trim();
-        const lastName = parts.slice(1).join(' ') || 'Hogar';
+        const normalizedFullName = fullName.trim().replace(/\s+/g, ' ');
+        const parts = normalizedFullName.split(' ');
+        const firstName = parts[0];
+        const lastName = parts.slice(1).join(' ');
 
         registerUser({
           firstName,
@@ -106,7 +256,8 @@ export const PantallaIniciarSesion = ({ onLoginSuccess }) => {
     setEmail('prueba@hydrohome.io');
     setPassword('Prueba#2024');
     setIsLoading(true);
-    setTimeout(() => {
+    if (authTimerRef.current) clearTimeout(authTimerRef.current);
+    authTimerRef.current = setTimeout(() => {
       try {
         login('prueba@hydrohome.io', 'Prueba#2024');
         setIsLoading(false);
@@ -124,7 +275,8 @@ export const PantallaIniciarSesion = ({ onLoginSuccess }) => {
     setEmail('admin@hydrohome.io');
     setPassword('Admin#2024');
     setIsLoading(true);
-    setTimeout(() => {
+    if (authTimerRef.current) clearTimeout(authTimerRef.current);
+    authTimerRef.current = setTimeout(() => {
       try {
         login('admin@hydrohome.io', 'Admin#2024');
         setIsLoading(false);
@@ -145,6 +297,19 @@ export const PantallaIniciarSesion = ({ onLoginSuccess }) => {
     'w-full h-13.5 px-5 rounded-2xl bg-slate-900/80 hover:bg-slate-800 text-slate-200 border border-slate-700/70 font-semibold text-sm backdrop-blur-md shadow-sm flex items-center justify-center transition cursor-pointer active:scale-98';
   const backBtnClass =
     'w-12 h-12 rounded-full flex items-center justify-center text-white bg-white/15 hover:bg-white/25 border border-white/25 backdrop-blur-md shadow-lg shadow-black/30 transition cursor-pointer active:scale-95';
+
+  // Clases exclusivas para los campos del formulario Crear Cuenta con estados de validación
+  const registerInputBaseClass =
+    'w-full h-14 px-5 rounded-2xl text-base sm:text-sm font-medium bg-slate-900/60 text-white placeholder:text-slate-400 border focus:bg-slate-900/80 backdrop-blur-md focus:outline-none transition shadow-inner';
+
+  const getRegisterFieldClass = (isInvalid, isValid, extraClass = '') => {
+    const stateClass = isInvalid
+      ? 'border-rose-500 ring-2 ring-rose-500/20 focus:border-rose-500'
+      : isValid
+      ? 'border-emerald-400/60 focus:border-emerald-400'
+      : 'border-slate-700/60 focus:border-cyan-400';
+    return `${registerInputBaseClass} ${stateClass} ${extraClass}`.trim();
+  };
 
   // Animación común de entrada/salida de cada vista
   const viewMotion = {
@@ -366,7 +531,7 @@ export const PantallaIniciarSesion = ({ onLoginSuccess }) => {
                   type="button"
                   onClick={() => {
                     setView('welcome');
-                    setError('');
+                    resetRegisterFeedback();
                   }}
                   className={backBtnClass}
                   title="Volver"
@@ -386,65 +551,276 @@ export const PantallaIniciarSesion = ({ onLoginSuccess }) => {
               </div>
 
               {/* Espaciador cabecera → campos: baja el bloque de recuadros */}
-              <div className="flex-[0.7] min-h-8" />
+              <div className="flex-[0.5] min-h-6" />
 
-              <form onSubmit={handleRegister} className="w-full flex-[3] flex flex-col">
+              <form onSubmit={handleRegister} noValidate className="w-full flex-[3] flex flex-col">
                 {error && (
                   <div className="mb-4 p-3 rounded-2xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs font-semibold text-center animate-fadeIn shrink-0">
                     ⚠️ {error}
                   </div>
                 )}
 
-                {/* 4 campos con separación uniforme */}
-                <div className="flex flex-col gap-4.5 shrink-0">
-                  <input
-                    type="text"
-                    required
-                    placeholder="Nombre de Usuario"
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                    className={inputClass}
-                  />
-
-                  <input
-                    type="email"
-                    required
-                    placeholder="Correo Electrónico"
-                    value={registerEmail}
-                    onChange={(e) => setRegisterEmail(e.target.value)}
-                    className={inputClass}
-                  />
-
-                  <div className="relative">
+                {/* 4 campos con validación estricta en tiempo real y estados visuales */}
+                <div className="flex flex-col gap-4 shrink-0">
+                  {/* 1. Nombre Completo */}
+                  <div className="flex flex-col">
+                    <div className="flex items-center justify-between px-1 mb-1.5">
+                      <label
+                        htmlFor="register-full-name"
+                        className="text-xs font-semibold text-slate-300 tracking-wide"
+                      >
+                        Nombre Completo
+                      </label>
+                      {isFullNameValid && (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-400">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          Válido
+                        </span>
+                      )}
+                    </div>
                     <input
-                      type={showPassword ? 'text' : 'password'}
-                      required
-                      placeholder="Contraseña"
-                      value={registerPassword}
-                      onChange={(e) => setRegisterPassword(e.target.value)}
-                      className={`${inputClass} pr-13`}
+                      ref={fullNameInputRef}
+                      id="register-full-name"
+                      type="text"
+                      autoComplete="name"
+                      autoCapitalize="words"
+                      placeholder="Ej. Juan Pérez López"
+                      value={fullName}
+                      onChange={(e) => {
+                        setFullName(e.target.value);
+                        markRegisterFieldTouched('fullName');
+                      }}
+                      onBlur={() => markRegisterFieldTouched('fullName')}
+                      aria-invalid={isFullNameInvalid}
+                      aria-describedby={isFullNameInvalid ? 'register-full-name-error' : undefined}
+                      className={getRegisterFieldClass(isFullNameInvalid, isFullNameValid)}
                     />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword(!showPassword)}
-                      className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white transition cursor-pointer p-1.5"
-                    >
-                      {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
-                    </button>
+                    {isFullNameInvalid && (
+                      <p
+                        id="register-full-name-error"
+                        role="alert"
+                        className="mt-1.5 px-1 flex items-start gap-1.5 text-xs font-medium text-rose-400 leading-snug"
+                      >
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                        <span>{fullNameError}</span>
+                      </p>
+                    )}
                   </div>
 
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    required
-                    placeholder="Confirmar Contraseña"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    className={inputClass}
-                  />
+                  {/* 2. Correo Electrónico */}
+                  <div className="flex flex-col">
+                    <div className="flex items-center justify-between px-1 mb-1.5">
+                      <label
+                        htmlFor="register-email"
+                        className="text-xs font-semibold text-slate-300 tracking-wide"
+                      >
+                        Correo Electrónico
+                      </label>
+                      {isRegisterEmailValid && (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-400">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          Válido
+                        </span>
+                      )}
+                    </div>
+                    <input
+                      ref={registerEmailInputRef}
+                      id="register-email"
+                      type="email"
+                      inputMode="email"
+                      autoComplete="email"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      placeholder="Ej. usuario@dominio.com"
+                      value={registerEmail}
+                      onChange={(e) => {
+                        setRegisterEmail(e.target.value);
+                        markRegisterFieldTouched('email');
+                      }}
+                      onBlur={() => markRegisterFieldTouched('email')}
+                      aria-invalid={isRegisterEmailInvalid}
+                      aria-describedby={isRegisterEmailInvalid ? 'register-email-error' : undefined}
+                      className={getRegisterFieldClass(
+                        isRegisterEmailInvalid,
+                        isRegisterEmailValid
+                      )}
+                    />
+                    {isRegisterEmailInvalid && (
+                      <p
+                        id="register-email-error"
+                        role="alert"
+                        className="mt-1.5 px-1 flex items-start gap-1.5 text-xs font-medium text-rose-400 leading-snug"
+                      >
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                        <span>{registerEmailError}</span>
+                      </p>
+                    )}
+                  </div>
+
+                  {/* 3. Contraseña */}
+                  <div className="flex flex-col">
+                    <div className="flex items-center justify-between px-1 mb-1.5">
+                      <label
+                        htmlFor="register-password"
+                        className="text-xs font-semibold text-slate-300 tracking-wide"
+                      >
+                        Contraseña
+                      </label>
+                      {isRegisterPasswordValid && (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-400">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          Segura
+                        </span>
+                      )}
+                    </div>
+                    <div className="relative">
+                      <input
+                        ref={registerPasswordInputRef}
+                        id="register-password"
+                        type={showRegisterPassword ? 'text' : 'password'}
+                        autoComplete="new-password"
+                        placeholder="Contraseña"
+                        value={registerPassword}
+                        onChange={(e) => {
+                          setRegisterPassword(e.target.value);
+                          markRegisterFieldTouched('password');
+                        }}
+                        onBlur={() => markRegisterFieldTouched('password')}
+                        aria-invalid={isRegisterPasswordInvalid}
+                        aria-describedby={
+                          isRegisterPasswordInvalid ? 'register-password-error' : undefined
+                        }
+                        className={getRegisterFieldClass(
+                          isRegisterPasswordInvalid,
+                          isRegisterPasswordValid,
+                          'pr-13'
+                        )}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowRegisterPassword((prev) => !prev)}
+                        aria-label={
+                          showRegisterPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'
+                        }
+                        className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white transition cursor-pointer p-1.5"
+                      >
+                        {showRegisterPassword ? (
+                          <EyeOff className="w-5 h-5" />
+                        ) : (
+                          <Eye className="w-5 h-5" />
+                        )}
+                      </button>
+                    </div>
+
+                    {/* Indicadores compactos de requisitos de seguridad */}
+                    {(registerTouched.password || registerPassword.length > 0) && (
+                      <div className="mt-2 px-1 grid grid-cols-2 gap-1.5">
+                        {[
+                          { ok: passwordChecks.hasUpper, label: '1 mayúscula' },
+                          { ok: passwordChecks.hasNumber, label: '1 número' },
+                          { ok: passwordChecks.hasSpecial, label: '1 carácter especial' },
+                          { ok: passwordChecks.hasMinLength, label: 'Mín. 8 caracteres' },
+                        ].map((req) => (
+                          <span
+                            key={req.label}
+                            className={`inline-flex items-center gap-1 text-[11px] font-medium transition-colors ${
+                              req.ok ? 'text-emerald-400' : 'text-slate-400'
+                            }`}
+                          >
+                            <Check
+                              className={`w-3 h-3 shrink-0 ${
+                                req.ok ? 'opacity-100 text-emerald-400' : 'opacity-35'
+                              }`}
+                            />
+                            {req.label}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {isRegisterPasswordInvalid && (
+                      <p
+                        id="register-password-error"
+                        role="alert"
+                        className="mt-1.5 px-1 flex items-start gap-1.5 text-xs font-medium text-rose-400 leading-snug"
+                      >
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                        <span>{registerPasswordError}</span>
+                      </p>
+                    )}
+                  </div>
+
+                  {/* 4. Confirmar Contraseña */}
+                  <div className="flex flex-col">
+                    <div className="flex items-center justify-between px-1 mb-1.5">
+                      <label
+                        htmlFor="register-confirm-password"
+                        className="text-xs font-semibold text-slate-300 tracking-wide"
+                      >
+                        Confirmar Contraseña
+                      </label>
+                      {isConfirmPasswordValid && (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-400">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          Coincide
+                        </span>
+                      )}
+                    </div>
+                    <div className="relative">
+                      <input
+                        ref={confirmPasswordInputRef}
+                        id="register-confirm-password"
+                        type={showConfirmPassword ? 'text' : 'password'}
+                        autoComplete="new-password"
+                        placeholder="Escribe tu contraseña de nuevo"
+                        value={confirmPassword}
+                        onChange={(e) => {
+                          setConfirmPassword(e.target.value);
+                          markRegisterFieldTouched('confirmPassword');
+                        }}
+                        onBlur={() => markRegisterFieldTouched('confirmPassword')}
+                        aria-invalid={isConfirmPasswordInvalid}
+                        aria-describedby={
+                          isConfirmPasswordInvalid ? 'register-confirm-password-error' : undefined
+                        }
+                        className={getRegisterFieldClass(
+                          isConfirmPasswordInvalid,
+                          isConfirmPasswordValid,
+                          'pr-13'
+                        )}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowConfirmPassword((prev) => !prev)}
+                        aria-label={
+                          showConfirmPassword
+                            ? 'Ocultar confirmación de contraseña'
+                            : 'Mostrar confirmación de contraseña'
+                        }
+                        className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white transition cursor-pointer p-1.5"
+                      >
+                        {showConfirmPassword ? (
+                          <EyeOff className="w-5 h-5" />
+                        ) : (
+                          <Eye className="w-5 h-5" />
+                        )}
+                      </button>
+                    </div>
+                    {isConfirmPasswordInvalid && (
+                      <p
+                        id="register-confirm-password-error"
+                        role="alert"
+                        className="mt-1.5 px-1 flex items-start gap-1.5 text-xs font-medium text-rose-400 leading-snug"
+                      >
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                        <span>{confirmPasswordError}</span>
+                      </p>
+                    )}
+                  </div>
                 </div>
 
                 {/* Espaciadores iguales arriba y abajo: la casilla queda justo en medio */}
-                <div className="flex-1 min-h-7" />
+                <div className="flex-1 min-h-6" />
 
                 <div className="flex items-center justify-center gap-2.5 px-1 shrink-0">
                   <input
@@ -460,10 +836,17 @@ export const PantallaIniciarSesion = ({ onLoginSuccess }) => {
                   </label>
                 </div>
 
-                <div className="flex-1 min-h-7" />
+                <div className="flex-1 min-h-6" />
 
-                {/* Botón Crear Cuenta: hacia los 3/4 de la pantalla */}
-                <button type="submit" disabled={isLoading} className={primaryBtnClass}>
+                {/* Botón Crear Cuenta: bloquea el registro si hay campos inválidos y enfoca el primer error */}
+                <button
+                  type="submit"
+                  disabled={isLoading}
+                  aria-disabled={!isRegisterFormValid || isLoading}
+                  className={`${primaryBtnClass} ${
+                    !isRegisterFormValid && !isLoading ? 'opacity-80' : ''
+                  }`}
+                >
                   {isLoading ? (
                     <span className="animate-spin w-5 h-5 border-2 border-slate-950 border-t-transparent rounded-full" />
                   ) : (
@@ -478,7 +861,7 @@ export const PantallaIniciarSesion = ({ onLoginSuccess }) => {
                   type="button"
                   onClick={() => {
                     setView('login');
-                    setError('');
+                    resetRegisterFeedback();
                   }}
                   className="text-sm font-medium text-slate-400 hover:text-slate-200 transition cursor-pointer"
                 >

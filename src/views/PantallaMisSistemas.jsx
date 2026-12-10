@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Plus,
   Trash2,
@@ -7,6 +7,7 @@ import {
   Wifi,
   Radio,
   Home,
+  Cpu,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
@@ -56,12 +57,16 @@ const GraficaEstabilidadEsp32 = ({
   );
   const [standbyWave, setStandbyWave] = useState(INITIAL_STANDBY_WAVE);
 
+  const inFlightRef = useRef(false);
+
   // Muestreo en tiempo real: mide latencia HTTP real al ESP32 si está conectado o mantiene señal de monitoreo en espera
   useEffect(() => {
     let cancelled = false;
 
     const tick = async () => {
       if (isEnabled && isConnected && linkedIp?.trim()) {
+        if (inFlightRef.current) return;
+        inFlightRef.current = true;
         const startedAt = performance.now();
         try {
           const data = await fetchEsp32Status(linkedIp);
@@ -84,6 +89,8 @@ const GraficaEstabilidadEsp32 = ({
             ...prev.slice(-(MAX_SAMPLES - 1)),
             { stability: Math.max(35, (prev[prev.length - 1]?.stability ?? 80) - 25), latencyMs: 0, ok: false },
           ]);
+        } finally {
+          inFlightRef.current = false;
         }
         return;
       }
@@ -100,6 +107,7 @@ const GraficaEstabilidadEsp32 = ({
     const intervalId = setInterval(tick, 2500);
     return () => {
       cancelled = true;
+      inFlightRef.current = false;
       clearInterval(intervalId);
     };
   }, [isEnabled, isConnected, linkedIp]);
@@ -392,7 +400,7 @@ export const PantallaMisSistemas = ({
   };
 
   return (
-    <div className="flex-1 flex flex-col bg-white dark:bg-[#0B1726] rounded-t-[36px] p-5 sm:p-7 pb-[calc(env(safe-area-inset-bottom,0px)+104px)] shadow-xl">
+    <div className="flex-1 flex flex-col bg-white dark:bg-[#0B1726] rounded-t-[36px] p-5 sm:p-7 pb-[calc(env(safe-area-inset-bottom,0px)+112px)] shadow-xl">
       {/* ============================================================== */}
       {/* 1. ACCESO RÁPIDO COMPACTO: ENLAZAR NUEVA VIVIENDA              */}
       {/* ============================================================== */}
@@ -448,14 +456,22 @@ export const PantallaMisSistemas = ({
             const isActive = sys.id === activeSystemId;
             const isEven = idx % 2 === 0;
             const isSysEsp32Online = isActive && activeEsp32Enabled && esp32Online;
-            const displayLevel =
+            const rawDisplayLevel =
               isSysEsp32Online && typeof esp32Data.level === 'number'
                 ? esp32Data.level
                 : sys.level;
-            const displayPressure =
+            const displayLevel = Number.isFinite(Number(rawDisplayLevel))
+              ? Number(rawDisplayLevel) > 1
+                ? Number(rawDisplayLevel) / 100
+                : Math.max(0, Math.min(1, Number(rawDisplayLevel)))
+              : 0;
+            const rawDisplayPressure =
               isSysEsp32Online && typeof esp32Data.pressure === 'number'
-                ? esp32Data.pressure.toFixed(1)
+                ? esp32Data.pressure
                 : sys.pressure;
+            const displayPressure = Number.isFinite(Number(rawDisplayPressure))
+              ? Number(rawDisplayPressure).toFixed(1)
+              : '0.0';
 
             return (
               <div
@@ -565,7 +581,7 @@ export const PantallaMisSistemas = ({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md bg-white dark:bg-[#0E1A29] border-t sm:border border-slate-200 dark:border-slate-800 rounded-t-[32px] sm:rounded-[32px] p-6 pb-8 shadow-2xl text-center"
+            className="w-full max-w-md bg-white dark:bg-[#0E1A29] border-t sm:border border-slate-200 dark:border-slate-800 rounded-t-[32px] sm:rounded-[32px] p-6 pb-[calc(env(safe-area-inset-bottom,0px)+28px)] shadow-2xl text-center"
           >
             {/* Indicador superior estilo Bottom Sheet */}
             <div className="w-12 h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 mx-auto mb-5" />
@@ -574,14 +590,15 @@ export const PantallaMisSistemas = ({
               {t('systems.modalTitle')}
             </h3>
 
-            {/* Ícono representativo */}
+            {/* Ícono representativo vectorial IoT ESP32 (sin imágenes externas rotas ni desactualizadas) */}
             <div className="my-6 flex justify-center">
-              <div className="w-24 h-24 rounded-3xl bg-cyan-500/10 dark:bg-cyan-500/15 border border-cyan-500/25 flex items-center justify-center p-3">
-                <img
-                  src="/assets/images/Sistema.png"
-                  alt={t('systems.modalTitle')}
-                  className="w-16 h-16 object-contain drop-shadow-md"
-                />
+              <div className="w-24 h-24 rounded-3xl bg-gradient-to-br from-cyan-500/15 via-sky-500/15 to-blue-600/20 border border-cyan-500/30 flex items-center justify-center shadow-lg shadow-cyan-500/10">
+                <div className="relative flex items-center justify-center">
+                  <Cpu className="w-12 h-12 text-cyan-500 dark:text-cyan-400" strokeWidth={1.8} />
+                  <span className="absolute -top-1.5 -right-2 w-6 h-6 rounded-full bg-gradient-to-br from-cyan-400 to-blue-600 text-white flex items-center justify-center shadow-md">
+                    <Wifi className="w-3.5 h-3.5" strokeWidth={2.5} />
+                  </span>
+                </div>
               </div>
             </div>
 

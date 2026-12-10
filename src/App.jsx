@@ -1,13 +1,13 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LanguageProvider, useLanguage } from './context/LanguageContext';
-import { PantallaCarga } from './views/PantallaCarga';
 import { PantallaIniciarSesion } from './views/PantallaIniciarSesion';
+import { PantallaTransicionLogin } from './components/modals/PantallaTransicionLogin';
 import { PanelInicio } from './views/PanelInicio';
 import { PantallaConsumo } from './views/PantallaConsumo';
 import { PantallaMisSistemas } from './views/PantallaMisSistemas';
-import { PantallaReportes } from './views/PantallaReportes';
+import { PantallaAutonomiaAgua } from './views/PantallaAutonomiaAgua';
 import { PantallaPerfil } from './views/PantallaPerfil';
 import { ChatAyudaInteligente } from './views/ChatAyudaInteligente';
 import { PantallaContactarServicios } from './views/PantallaContactarServicios';
@@ -24,34 +24,20 @@ import { Monitor } from 'lucide-react';
 import { BotonFlotanteSoporteIA } from './components/common/BotonFlotanteSoporteIA';
 
 const AppContent = () => {
-  const { user, logout, viewMode, toggleViewMode } = useAuth();
+  const {
+    user,
+    isAuthenticated,
+    sessionChecked,
+    mostrandoAnimacionLogin,
+    finalizarAnimacionLogin,
+    logout,
+    viewMode,
+    toggleViewMode,
+  } = useAuth();
   const { t } = useLanguage();
 
-  // Persistencia de etapa de la app: si existe sesión en localStorage, entra directo a 'tabs'
-  const [appStage, setAppStage] = useState(() => {
-    try {
-      const hasToken = Boolean(localStorage.getItem('session_token'));
-      const hasUser = Boolean(
-        localStorage.getItem('user_email') || localStorage.getItem('hydro_session_user')
-      );
-      if (hasToken && hasUser) {
-        return 'tabs';
-      }
-    } catch {
-      // Ignorar error de acceso a localStorage
-    }
-    return 'splash';
-  });
-
-  // Pestaña activa principal persistente (0: Inicio, 1: Consumo, 2: Sistemas, 3: Perfil)
-  const [activeTab, setActiveTab] = useState(() => {
-    try {
-      const savedTab = localStorage.getItem('hydro_active_tab');
-      return savedTab !== null ? Number(savedTab) : 0;
-    } catch {
-      return 0;
-    }
-  });
+  // Pestaña activa principal (0: Inicio, 1: Consumo, 2: Sistemas, 3: Perfil)
+  const [activeTab, setActiveTab] = useState(0);
 
   // Sub-vista activa: null | 'notifications' | 'chat' | 'contact' | 'edit-avatar' | 'add-system' | 'change-password' | 'faq'
   const [subView, setSubView] = useState(null);
@@ -72,44 +58,44 @@ const AppContent = () => {
     }
   }, [activeTab, subView]);
 
-  // Mantener sincronizado el estado de navegación y sesión con localStorage
-  useEffect(() => {
-    if (user) {
-      localStorage.setItem('hydro_app_stage', 'tabs');
-      localStorage.setItem('hydro_active_tab', String(activeTab));
-    }
-  }, [user, activeTab]);
+  // 1. Guardián de arranque: mientras se valida hydrohome_session, NO renderizar nunca la interfaz principal ni la barra inferior
+  if (!sessionChecked) {
+    return <div className="min-h-[100dvh] h-[100dvh] w-full bg-[#050B14]" />;
+  }
 
-  const effectiveAppStage = user && appStage === 'login' ? 'tabs' : appStage;
-
-  const handleSplashFinish = useCallback((target) => {
-    if (target === 'login' && !localStorage.getItem('session_token')) {
-      setAppStage('login');
-    } else {
-      setAppStage('tabs');
-    }
-  }, []);
-
-  if (effectiveAppStage === 'splash') {
+  // 2. Pantalla de transición post-login con la animación /assets/Animaciones/login_loading.json
+  if (isAuthenticated && mostrandoAnimacionLogin) {
     return (
       <AnimatePresence mode="wait">
-        <PantallaCarga key="splash" onFinish={handleSplashFinish} />
+        <PantallaTransicionLogin
+          key="post-login-loading"
+          onComplete={() => {
+            setActiveTab(0);
+            setSubView(null);
+            setBotStage('home');
+            finalizarAnimacionLogin();
+          }}
+        />
       </AnimatePresence>
     );
   }
 
-  if (effectiveAppStage === 'login' || !user) {
+  // 3. Guardián estricto: si no hay sesión válida/vigente, renderiza ÚNICAMENTE Login (y toast discreto si expiró)
+  if (!isAuthenticated || !user) {
     return (
-      <AnimatePresence mode="wait">
-        <PantallaIniciarSesion
-          key="login"
-          onLoginSuccess={() => {
-            setAppStage('tabs');
-            setActiveTab(0);
-            setSubView(null);
-          }}
-        />
-      </AnimatePresence>
+      <div className="relative min-h-[100dvh] w-full bg-[#050B14]">
+        <NordToastGroup insideFrame={false} />
+        <AnimatePresence mode="wait">
+          <PantallaIniciarSesion
+            key="login"
+            onLoginSuccess={() => {
+              setActiveTab(0);
+              setSubView(null);
+              setBotStage('home');
+            }}
+          />
+        </AnimatePresence>
+      </div>
     );
   }
 
@@ -152,7 +138,7 @@ const AppContent = () => {
     if (subView === 'edit-avatar') return t('header.editProfile');
     if (subView === 'change-password') return t('header.changePassword');
     if (subView === 'add-system') return t('header.addSystem');
-    if (subView === 'faq') return t('header.incidents');
+    if (subView === 'autonomy' || subView === 'faq') return t('header.autonomy');
 
     switch (activeTab) {
       case 0:
@@ -233,9 +219,11 @@ const AppContent = () => {
               }}
             />
           );
+        case 'autonomy':
         case 'faq':
           return (
-            <PantallaReportes
+            <PantallaAutonomiaAgua
+              onNavigateToServices={() => setSubView('contact')}
               onNavigateHome={() => {
                 setSubView(null);
                 setActiveTab(0);
@@ -293,7 +281,7 @@ const AppContent = () => {
   const isSubViewActive = subView !== null;
 
   return (
-    <div className="min-h-[100dvh] h-[100dvh] w-full overflow-x-hidden overflow-y-hidden flex flex-col font-sans bg-[#141618] text-slate-800 dark:text-slate-100 relative selection:bg-[#FF5B22] selection:text-white">
+    <div className="min-h-[100dvh] h-[100dvh] w-full overflow-x-hidden overflow-y-hidden flex flex-col font-sans bg-[#141618] text-slate-800 dark:text-slate-100 relative selection:bg-cyan-500 selection:text-white">
       {/* Selector de Avatar DiceBear */}
       {isAvatarSelectorOpen && (
         <ModalSelectorAvatar
@@ -308,8 +296,10 @@ const AppContent = () => {
         onClose={() => setIsLogoutOpen(false)}
         onConfirm={() => {
           setIsLogoutOpen(false);
+          setSubView(null);
+          setActiveTab(0);
+          setBotStage('home');
           logout();
-          setAppStage('login');
         }}
       />
 
@@ -320,9 +310,9 @@ const AppContent = () => {
         {/* Barra superior de herramientas en desktop */}
         <div className="w-full max-w-[480px] hidden sm:flex items-center justify-between mb-3 px-4 py-2 rounded-2xl bg-[#1E2022] border border-slate-800 text-xs shadow-md shrink-0">
           <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#FF5B22] animate-pulse" />
+            <span className="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-pulse" />
             <span className="font-extrabold text-white">
-              Shifty Hydro 2.0
+              HYDROHOME
             </span>
           </div>
 

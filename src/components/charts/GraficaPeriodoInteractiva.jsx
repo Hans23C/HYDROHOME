@@ -216,6 +216,7 @@ export const GraficaPeriodoInteractiva = ({
                   className="transition-all cursor-pointer shadow-md"
                   onMouseEnter={() => setHoveredPoint(idx)}
                   onMouseLeave={() => setHoveredPoint(null)}
+                  onClick={() => setHoveredPoint((prev) => (prev === idx ? null : idx))}
                 />
               );
             }
@@ -224,11 +225,12 @@ export const GraficaPeriodoInteractiva = ({
                 key={idx}
                 cx={getX(idx)}
                 cy={getY(val)}
-                r={2.5}
+                r={6}
                 fill="transparent"
                 className="hover:fill-cyan-400 cursor-pointer"
                 onMouseEnter={() => setHoveredPoint(idx)}
                 onMouseLeave={() => setHoveredPoint(null)}
+                onClick={() => setHoveredPoint((prev) => (prev === idx ? null : idx))}
               />
             );
           })}

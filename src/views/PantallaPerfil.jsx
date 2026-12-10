@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Sun,
   Moon,
+  Loader2,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
@@ -83,7 +84,7 @@ export const PantallaPerfil = ({
   };
 
   return (
-    <div className="flex-1 flex flex-col bg-white dark:bg-[#0F1722] rounded-t-[36px] p-6 sm:p-8 pb-24 shadow-xl">
+    <div className="flex-1 flex flex-col bg-white dark:bg-[#0F1722] rounded-t-[36px] p-6 sm:p-8 pb-[calc(env(safe-area-inset-bottom,0px)+112px)] shadow-xl">
       {/* Información del Perfil Central */}
       <div className="flex flex-col items-center justify-center pt-2 pb-6 border-b border-slate-100 dark:border-slate-800">
         <AvatarUsuario size="xl" />
@@ -139,13 +140,23 @@ export const PantallaPerfil = ({
             <button
               type="button"
               onClick={handleExport}
-              className="w-full py-3 px-2 flex items-center justify-between hover:bg-slate-50 dark:hover:bg-slate-900/40 rounded-2xl transition cursor-pointer group"
+              disabled={isExporting}
+              aria-busy={isExporting}
+              className="w-full py-3 px-2 flex items-center justify-between hover:bg-slate-50 dark:hover:bg-slate-900/40 rounded-2xl transition cursor-pointer group disabled:opacity-65 disabled:cursor-wait"
             >
               <div className="flex items-center gap-3.5 text-left">
-                <FileText className="w-5 h-5 shrink-0 text-slate-400 group-hover:text-cyan-500 transition-colors" />
+                {isExporting ? (
+                  <Loader2 className="w-5 h-5 shrink-0 text-cyan-500 animate-spin" />
+                ) : (
+                  <FileText className="w-5 h-5 shrink-0 text-slate-400 group-hover:text-cyan-500 transition-colors" />
+                )}
                 <div>
                   <h5 className="font-bold text-sm text-slate-800 dark:text-slate-100">
-                    {t('profile.export.title')}
+                    {isExporting
+                      ? lang === 'en'
+                        ? 'Generating Logbook (.pdf)...'
+                        : 'Generando Bitácora (.pdf)...'
+                      : t('profile.export.title')}
                   </h5>
                   <p className="text-xs text-slate-400">{t('profile.export.subtitle')}</p>
                 </div>

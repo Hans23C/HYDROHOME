@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { Power } from 'lucide-react';
 
 /**
@@ -13,6 +13,13 @@ export const InterruptorValvulaHidraulica = ({
 }) => {
   const [active, setActive] = useState(isOn);
   const [isRotating, setIsRotating] = useState(false);
+  const rotateTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (rotateTimerRef.current) clearTimeout(rotateTimerRef.current);
+    };
+  }, []);
 
   const handleClick = () => {
     setIsRotating(true);
@@ -20,7 +27,8 @@ export const InterruptorValvulaHidraulica = ({
     setActive(nextState);
     if (onToggle) onToggle(nextState);
 
-    setTimeout(() => {
+    if (rotateTimerRef.current) clearTimeout(rotateTimerRef.current);
+    rotateTimerRef.current = setTimeout(() => {
       setIsRotating(false);
     }, 600);
   };
