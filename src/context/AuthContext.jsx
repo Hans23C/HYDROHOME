@@ -18,6 +18,49 @@ import {
 export const HYDROHOME_SESSION_KEY = 'hydrohome_session';
 export const SESSION_DURATION_MS = 2 * 60 * 1000; // 120,000 ms (2 minutos exactos)
 
+const getUserSystemsStorageKey = (email) =>
+  `hydrohome_sistemas_${String(email || '').trim().toLowerCase()}`;
+
+const savePersistedUserSystems = (email, systems) => {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail || !Array.isArray(systems)) return;
+  try {
+    localStorage.setItem(getUserSystemsStorageKey(cleanEmail), JSON.stringify(systems));
+  } catch {
+    // Ignorar error de almacenamiento
+  }
+};
+
+const readPersistedUserSystems = (account) => {
+  const cleanEmail = String(account?.email || '').trim().toLowerCase();
+  if (!cleanEmail) return [];
+
+  try {
+    const raw = localStorage.getItem(getUserSystemsStorageKey(cleanEmail));
+    if (raw !== null) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed;
+      }
+    }
+  } catch {
+    // Ignorar error de lectura
+  }
+
+  if (Array.isArray(account?.systems)) {
+    return account.systems;
+  }
+
+  if (account?.role === 'admin' || cleanEmail === 'admin@hydrohome.io') {
+    return INITIAL_ADMIN_SYSTEMS;
+  }
+  if (account?.role === 'usuario_prueba' || cleanEmail === 'prueba@hydrohome.io') {
+    return INITIAL_DEMO_SYSTEMS;
+  }
+
+  return [];
+};
+
 const RESIDUAL_SESSION_KEYS = [
   HYDROHOME_SESSION_KEY,
   'session_token',
@@ -272,11 +315,11 @@ export const AuthProvider = ({ children }) => {
   const [sessionExpiresAt, setSessionExpiresAt] = useState(null);
   const [mostrandoAnimacionLogin, setMostrandoAnimacionLogin] = useState(false);
 
-  // 3. Sistemas vinculados a la cuenta actual
-  const [userSystems, setUserSystems] = useState(INITIAL_DEMO_SYSTEMS);
+  // 3. Sistemas vinculados a la cuenta actual (inicia vacío hasta restaurar o iniciar sesión)
+  const [userSystems, setUserSystems] = useState([]);
 
-  // ID del sistema activo
-  const [activeSystemId, setActiveSystemId] = useState('sys-01');
+  // ID del sistema activo (null cuando no hay sistemas enlazados)
+  const [activeSystemId, setActiveSystemId] = useState(null);
 
   const registeredAccountsRef = useRef(registeredAccounts);
   const isAuthenticatedRef = useRef(isAuthenticated);
@@ -319,9 +362,13 @@ export const AuthProvider = ({ children }) => {
         return;
       }
 
-      const restoredSystems = found.systems?.length ? found.systems : INITIAL_DEMO_SYSTEMS;
+      const restoredSystems = readPersistedUserSystems(found);
       const restoredActiveSystemId =
-        found.activeSystemId || restoredSystems[0]?.id || 'sys-01';
+        restoredSystems.length > 0
+          ? restoredSystems.some((s) => s.id === found.activeSystemId)
+            ? found.activeSystemId
+            : restoredSystems[0].id
+          : null;
 
       const restoredUser = {
         token: `token_${sesion.loginAt}`,
@@ -350,7 +397,7 @@ export const AuthProvider = ({ children }) => {
     };
   }, []);
 
-  const activeSystem = userSystems.find((s) => s.id === activeSystemId) || userSystems[0];
+  const activeSystem = userSystems.find((s) => s.id === activeSystemId) || userSystems[0] || null;
 
   // =========================================================================
   // CONEXIÓN HARDWARE ESP32 POR IP LOCAL (COMPARTIDA ENTRE SISTEMAS E INICIO)
@@ -398,7 +445,7 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   // Polling global de estado desde el ESP32 del sistema activo cada 2 segundos
-  const canPollEsp32 = Boolean(activeEsp32Enabled && activeEsp32Host?.trim());
+  const canPollEsp32 = Boolean(userSystems.length > 0 && activeEsp32Enabled && activeEsp32Host?.trim());
 
   useEffect(() => {
     if (!canPollEsp32) {
@@ -427,9 +474,10 @@ export const AuthProvider = ({ children }) => {
   const effectiveEsp32Online = canPollEsp32 ? esp32Online : false;
   const effectiveEsp32Data = canPollEsp32 ? esp32Data : EMPTY_ESP32_DATA;
 
-  // Sincronizar cambios de sistemas con la cuenta del usuario en `registeredAccounts`
+  // Sincronizar cambios de sistemas con localStorage por usuario (hydrohome_sistemas_<email>) y `registeredAccounts`
   useEffect(() => {
-    if (!user) return;
+    if (!user?.email || !sessionChecked) return;
+    savePersistedUserSystems(user.email, userSystems);
     setRegisteredAccounts((prev) =>
       prev.map((acc) => {
         if (acc.email.toLowerCase() === user.email.toLowerCase()) {
@@ -442,7 +490,7 @@ export const AuthProvider = ({ children }) => {
         return acc;
       })
     );
-  }, [userSystems, activeSystemId, user]);
+  }, [userSystems, activeSystemId, user, sessionChecked]);
 
   // 4. Modo Oscuro / Claro
   const [themeMode, setThemeMode] = useState(() => {
@@ -585,32 +633,13 @@ export const AuthProvider = ({ children }) => {
   // FUNCIONES DE CONTROL DE USUARIO & AUTENTICACIÓN
   // =========================================================================
 
-  // Crear Cuenta (Registro de nuevo usuario)
-  const registerUser = ({ firstName, lastName, email, password, initialSystemName = 'Casa Principal' }) => {
+  // Crear Cuenta (Registro de nuevo usuario: inicia estrictamente con 0 sistemas vinculados [])
+  const registerUser = ({ firstName, lastName, email, password }) => {
     const cleanEmail = email.trim().toLowerCase();
     const existing = registeredAccounts.find((a) => a.email.toLowerCase() === cleanEmail);
     if (existing) {
       throw new Error('Ya existe una cuenta registrada con este correo electrónico.');
     }
-
-    const newSystemId = `sys-${Date.now()}`;
-    const newSystem = {
-      id: newSystemId,
-      name: initialSystemName.trim() || 'Casa Principal',
-      address: 'Dirección residencial registrada',
-      capacity: 5000,
-      level: 0.70,
-      pumpActive: true,
-      pumpMode: 'auto',
-      pressure: 3.2,
-      flowRate: 12.0,
-      valveOpen: true,
-      dailyConsumption: 180,
-      leakDetected: false,
-      deviceId: `ESP32-HYDRO-${Math.floor(1000 + Math.random() * 9000)}`,
-      status: 'online',
-      isPrimary: true,
-    };
 
     const newAccount = {
       id: `user-${Date.now()}`,
@@ -622,10 +651,11 @@ export const AuthProvider = ({ children }) => {
       roleLabel: 'Titular de Cuenta Residencial',
       avatarStyle: 'clay',
       avatarSeed: firstName.trim(),
-      systems: [newSystem],
-      activeSystemId: newSystemId,
+      systems: [],
+      activeSystemId: null,
     };
 
+    savePersistedUserSystems(cleanEmail, []);
     setRegisteredAccounts((prev) => [...prev, newAccount]);
 
     limpiarClavesSesion();
@@ -641,24 +671,22 @@ export const AuthProvider = ({ children }) => {
       roleLabel: newAccount.roleLabel,
       avatarStyle: newAccount.avatarStyle,
       avatarSeed: newAccount.avatarSeed,
-      activeSystemId: newSystemId,
+      activeSystemId: null,
     };
 
     pendingWelcomeToastRef.current = {
       title: '¡Cuenta Creada Exitosamente!',
-      message: `Bienvenido a Hydro Home, ${firstName}. Sistema "${newSystem.name}" enlazado.`,
+      message: `Bienvenido a Hydro Home, ${firstName.trim()}. Activa tu cuenta enlazando tu equipo o solicitando instalación.`,
       variant: 'success',
       duration: 5000,
     };
 
     setUser(sessionUserObj);
-    setUserSystems([newSystem]);
-    setActiveSystemId(newSystemId);
+    setUserSystems([]);
+    setActiveSystemId(null);
     setIsAuthenticated(true);
     setMostrandoAnimacionLogin(true);
-    if (notificacionesActivas) {
-      setShowNotificationBanner(true);
-    }
+    setShowNotificationBanner(false);
   };
 
   // Iniciar Sesión (valida credenciales y dispara la animación post-login)
@@ -674,8 +702,13 @@ export const AuthProvider = ({ children }) => {
 
     limpiarClavesSesion();
     const token = `token_${Date.now()}`;
-    const nextSystems = found.systems?.length ? found.systems : INITIAL_DEMO_SYSTEMS;
-    const nextActiveSystemId = found.activeSystemId || nextSystems[0]?.id || 'sys-01';
+    const nextSystems = readPersistedUserSystems(found);
+    const nextActiveSystemId =
+      nextSystems.length > 0
+        ? nextSystems.some((s) => s.id === found.activeSystemId)
+          ? found.activeSystemId
+          : nextSystems[0].id
+        : null;
 
     const sessionUserObj = {
       token,
@@ -693,7 +726,10 @@ export const AuthProvider = ({ children }) => {
 
     pendingWelcomeToastRef.current = {
       title: found.role === 'admin' ? 'Sesión de Administrador Activa' : 'Sesión Iniciada',
-      message: `Hola de nuevo, ${found.firstName}. Monitoreando "${nextSystems[0]?.name || 'Casa'}".`,
+      message:
+        nextSystems.length === 0
+          ? `Hola de nuevo, ${found.firstName}. Enlaza tu equipo o solicita instalación para activar HYDROHOME.`
+          : `Hola de nuevo, ${found.firstName}. Monitoreando "${nextSystems[0]?.name || 'Casa'}".`,
       variant: 'info',
       duration: 5000,
     };
@@ -704,10 +740,12 @@ export const AuthProvider = ({ children }) => {
     setIsAuthenticated(true);
     setMostrandoAnimacionLogin(true);
 
-    // REGLA CLAVE: Si hay notificaciones que no fueron atendidas/vistas, se vuelven a mostrar por 12s
+    // REGLA CLAVE: Si hay notificaciones que no fueron atendidas/vistas y hay sistemas enlazados, se muestran por 12s
     const hasUnseenNotifs = notifications.some((n) => n.unseen);
-    if (hasUnseenNotifs && notificacionesActivas) {
+    if (nextSystems.length > 0 && hasUnseenNotifs && notificacionesActivas) {
       setShowNotificationBanner(true);
+    } else {
+      setShowNotificationBanner(false);
     }
   };
 
@@ -716,6 +754,8 @@ export const AuthProvider = ({ children }) => {
     limpiarClavesSesion();
     pendingWelcomeToastRef.current = null;
     setUser(null);
+    setUserSystems([]);
+    setActiveSystemId(null);
     setIsAuthenticated(false);
     setSessionExpiresAt(null);
     setMostrandoAnimacionLogin(false);
@@ -791,7 +831,7 @@ export const AuthProvider = ({ children }) => {
       esp32Ip: cleanIp || getSavedEsp32Host(),
       esp32Enabled: Boolean(esp32Enabled && cleanIp),
       status: 'online',
-      isPrimary: false,
+      isPrimary: userSystems.length === 0,
     };
 
     try {
@@ -818,7 +858,13 @@ export const AuthProvider = ({ children }) => {
       applyEsp32Telemetry(esp32Telemetry);
     }
 
-    setUserSystems((prev) => [...prev, newSystem]);
+    setUserSystems((prev) => {
+      const next = [...prev, newSystem];
+      if (user?.email) {
+        savePersistedUserSystems(user.email, next);
+      }
+      return next;
+    });
     setActiveSystemId(newSysId);
     syncSessionActiveSystem(newSysId);
 
@@ -1030,17 +1076,21 @@ export const AuthProvider = ({ children }) => {
   };
 
   const unlinkSystem = (systemId) => {
-    if (userSystems.length <= 1) {
-      throw new Error('Debes mantener al menos un sistema de monitoreo enlazado a tu cuenta.');
-    }
     const remaining = userSystems.filter((s) => s.id !== systemId);
+    const nextActiveId = remaining[0]?.id || null;
+    if (user?.email) {
+      savePersistedUserSystems(user.email, remaining);
+    }
     setUserSystems(remaining);
-    setActiveSystemId(remaining[0].id);
-    syncSessionActiveSystem(remaining[0].id);
+    setActiveSystemId(nextActiveId);
+    syncSessionActiveSystem(nextActiveId);
 
     addToast({
       title: 'Sistema Desvinculado',
-      message: 'La vivienda ha sido retirada de tu cuenta.',
+      message:
+        remaining.length === 0
+          ? 'Tu cuenta quedó sin sistemas enlazados. Enlaza un dispositivo para reactivar HYDROHOME.'
+          : 'La vivienda ha sido retirada de tu cuenta.',
       variant: 'warning',
       duration: 5000,
     });
@@ -1210,6 +1260,8 @@ export const AuthProvider = ({ children }) => {
     limpiarClavesSesion();
     pendingWelcomeToastRef.current = null;
     setUser(null);
+    setUserSystems([]);
+    setActiveSystemId(null);
     setIsAuthenticated(false);
     setSessionExpiresAt(null);
     setMostrandoAnimacionLogin(false);

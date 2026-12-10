@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LanguageProvider, useLanguage } from './context/LanguageContext';
 import { PantallaIniciarSesion } from './views/PantallaIniciarSesion';
+import { PantallaActivacionCuenta } from './views/PantallaActivacionCuenta';
 import { PantallaTransicionLogin } from './components/modals/PantallaTransicionLogin';
 import { PanelInicio } from './views/PanelInicio';
 import { PantallaConsumo } from './views/PantallaConsumo';
@@ -26,11 +27,13 @@ import { BotonFlotanteSoporteIA } from './components/common/BotonFlotanteSoporte
 const AppContent = () => {
   const {
     user,
+    userSystems,
     isAuthenticated,
     sessionChecked,
     mostrandoAnimacionLogin,
     finalizarAnimacionLogin,
     logout,
+    addToast,
     viewMode,
     toggleViewMode,
   } = useAuth();
@@ -50,6 +53,8 @@ const AppContent = () => {
   const [isAvatarSelectorOpen, setIsAvatarSelectorOpen] = useState(false);
   const [isLogoutOpen, setIsLogoutOpen] = useState(false);
   const mainRef = useRef(null);
+  const prevSystemsCountRef = useRef(userSystems.length);
+  const prevUserEmailRef = useRef(user?.email || null);
 
   // Reiniciar el scroll superior al cambiar de pestaña o sub-vista para evitar encabezados cortados
   useEffect(() => {
@@ -57,6 +62,32 @@ const AppContent = () => {
       mainRef.current.scrollTop = 0;
     }
   }, [activeTab, subView]);
+
+  // Desbloqueo automático al pasar de 0 sistemas a >= 1 sistema para el mismo usuario autenticado
+  useEffect(() => {
+    const currentEmail = user?.email || null;
+    const sameUser = Boolean(currentEmail && currentEmail === prevUserEmailRef.current);
+    const prevCount = prevSystemsCountRef.current;
+    const currentCount = userSystems.length;
+
+    if (isAuthenticated && !mostrandoAnimacionLogin && sameUser && prevCount === 0 && currentCount >= 1) {
+      queueMicrotask(() => {
+        setActiveTab(0);
+        setSubView(null);
+        setBotStage('home');
+      });
+      addToast({
+        title: t('activation.unlockedTitle'),
+        message: t('activation.unlockedMsg'),
+        variant: 'success',
+        duration: 4500,
+        force: true,
+      });
+    }
+
+    prevSystemsCountRef.current = currentCount;
+    prevUserEmailRef.current = currentEmail;
+  }, [isAuthenticated, mostrandoAnimacionLogin, user, userSystems.length, addToast, t]);
 
   // 1. Guardián de arranque: mientras se valida hydrohome_session, NO renderizar nunca la interfaz principal ni la barra inferior
   if (!sessionChecked) {
@@ -95,6 +126,50 @@ const AppContent = () => {
             }}
           />
         </AnimatePresence>
+      </div>
+    );
+  }
+
+  // 4. Pantalla de Activación Obligatoria cuando la cuenta tiene 0 sistemas vinculados (sistemas.length === 0)
+  if (userSystems.length === 0) {
+    return (
+      <div className="min-h-[100dvh] h-[100dvh] w-full overflow-x-hidden overflow-y-hidden flex flex-col font-sans bg-[#141618] text-slate-800 dark:text-slate-100 relative selection:bg-cyan-500 selection:text-white">
+        {/* Diálogo de Confirmación de Cierre de Sesión */}
+        <DialogoCerrarSesion
+          isOpen={isLogoutOpen}
+          onClose={() => setIsLogoutOpen(false)}
+          onConfirm={() => {
+            setIsLogoutOpen(false);
+            setSubView(null);
+            setActiveTab(0);
+            setBotStage('home');
+            logout();
+          }}
+        />
+
+        <div className="flex-1 min-h-0 w-full overflow-x-hidden flex flex-col items-center justify-center sm:py-6 px-0 sm:px-4 overflow-y-hidden">
+          {/* Barra superior de herramientas en desktop */}
+          <div className="w-full max-w-[480px] hidden sm:flex items-center justify-between mb-3 px-4 py-2 rounded-2xl bg-[#1E2022] border border-slate-800 text-xs shadow-md shrink-0">
+            <div className="flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse" />
+              <span className="font-extrabold text-white">HYDROHOME</span>
+            </div>
+
+            <button
+              onClick={toggleViewMode}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold transition-colors cursor-pointer"
+            >
+              <Monitor className="w-3.5 h-3.5" />
+              <span>{viewMode === 'mobile-frame' ? t('app.fullscreen') : t('app.simulator')}</span>
+            </button>
+          </div>
+
+          {/* Marco Principal bloqueado exclusivamente en Activación de Cuenta */}
+          <div className="w-full sm:max-w-[480px] mx-auto relative flex-1 min-h-0 sm:flex-none sm:h-[min(880px,92dvh)] overflow-x-hidden overflow-y-hidden flex flex-col bg-slate-50 dark:bg-[#0B1726] sm:rounded-[44px] sm:border-[8px] sm:border-[#2A2E33] shadow-[0_25px_70px_rgba(0,0,0,0.85)]">
+            <NordToastGroup insideFrame={true} />
+            <PantallaActivacionCuenta onOpenLogout={() => setIsLogoutOpen(true)} />
+          </div>
+        </div>
       </div>
     );
   }
