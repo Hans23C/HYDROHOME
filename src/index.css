@@ -7,6 +7,12 @@ html.light {
   --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
   --font-mono: 'IBM Plex Mono', monospace;
 
+  /* Safe Area Insets (Notch / Isla Dinámica / Gestos Android) */
+  --safe-area-top: env(safe-area-inset-top, 0px);
+  --safe-area-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-area-left: env(safe-area-inset-left, 0px);
+  --safe-area-right: env(safe-area-inset-right, 0px);
+
   /* Modo Claro Tokens */
   --bg-primary: #F8FAFC;
   --bg-secondary: #EDF2F7;
@@ -562,3 +568,23 @@ html.dark .filter-pill-inactive {
   animation: hydro-glow-spin 3s linear infinite;
 }
 
+/* ============================================================== */
+/* UTILIDADES DE SAFE AREA Y VIEWPORT DINÁMICO (NOTCH / DYNAMIC ISLAND) */
+/* ============================================================== */
+.min-h-dvh-safe {
+  min-height: 100dvh;
+}
+
+.safe-area-header {
+  padding-top: max(env(safe-area-inset-top, 0px), 12px);
+  padding-left: max(env(safe-area-inset-left, 0px), 20px);
+  padding-right: max(env(safe-area-inset-right, 0px), 20px);
+}
+
+.safe-area-bottom-nav {
+  padding-bottom: max(env(safe-area-inset-bottom, 0px), 10px);
+}
+
+.safe-area-scroll-bottom {
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 96px);
+}

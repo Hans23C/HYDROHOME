@@ -11,6 +11,7 @@ import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { AnimacionNivelCisterna } from '../components/animations/AnimacionNivelCisterna';
 import { AnimacionFlujoAgua } from '../components/animations/AnimacionFlujoAgua';
+import { TarjetaPresionHidraulica } from '../components/animations/TarjetaPresionHidraulica';
 import { AppleEmoji } from '../components/common/AppleEmoji';
 
 const SALUDOS_MEXICO_SINGULAR = [
@@ -74,6 +75,7 @@ export const PanelInicio = ({
     togglePump: globalTogglePump,
     addToast,
     activeEsp32Enabled: esp32Enabled,
+    esp32Online,
     esp32Busy,
     esp32Data,
     setActiveEsp32Pump,
@@ -174,7 +176,7 @@ export const PanelInicio = ({
   };
 
   return (
-    <div className="flex-1 flex flex-col bg-white dark:bg-[#07131F] rounded-t-[36px] px-5 sm:px-6 pt-6 pb-24 shadow-xl transition-colors space-y-6 sm:space-y-7 no-scrollbar">
+    <div className="flex-1 flex flex-col bg-white dark:bg-[#07131F] rounded-t-[36px] px-5 sm:px-6 pt-6 pb-[calc(env(safe-area-inset-bottom,0px)+96px)] shadow-xl transition-colors space-y-6 sm:space-y-7 no-scrollbar">
       {/* ============================================================== */}
       {/* 1. SECCIÓN DE BIENVENIDA                                       */}
       {/* ============================================================== */}
@@ -322,6 +324,14 @@ export const PanelInicio = ({
           initialFlowing={pumpActive}
           pressure={pressure}
           flowRate={flowRate}
+        />
+
+        <TarjetaPresionHidraulica
+          pumpActive={pumpActive}
+          pressure={pressure}
+          esp32Enabled={esp32Enabled}
+          esp32Online={esp32Online}
+          sensorCode="ESP32-PRES-01"
         />
       </div>
     </div>

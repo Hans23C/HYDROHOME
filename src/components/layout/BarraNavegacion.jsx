@@ -29,7 +29,7 @@ export const BarraNavegacion = ({
 
   return (
     <div className={`${wrapperClass} ${className} m-0 p-0 bg-transparent overflow-x-hidden select-none`}>
-      <div className="relative w-full text-white pt-7 pb-[max(1rem,env(safe-area-inset-bottom))]">
+      <div className="relative w-full text-white pt-7 pb-[max(env(safe-area-inset-bottom),10px)]">
         {/* Fondo SVG con curva envolvente animada y degradado lineal exacto */}
         <svg
           viewBox="0 0 400 100"

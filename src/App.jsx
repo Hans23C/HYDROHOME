@@ -293,10 +293,7 @@ const AppContent = () => {
   const isSubViewActive = subView !== null;
 
   return (
-    <div className="h-dvh w-full overflow-hidden flex flex-col font-sans bg-[#141618] text-slate-800 dark:text-slate-100 relative selection:bg-[#FF5B22] selection:text-white">
-      {/* Sistema de Toasts */}
-      <NordToastGroup position="top-right" />
-
+    <div className="min-h-[100dvh] h-[100dvh] w-full overflow-x-hidden overflow-y-hidden flex flex-col font-sans bg-[#141618] text-slate-800 dark:text-slate-100 relative selection:bg-[#FF5B22] selection:text-white">
       {/* Selector de Avatar DiceBear */}
       {isAvatarSelectorOpen && (
         <ModalSelectorAvatar
@@ -319,7 +316,7 @@ const AppContent = () => {
       {/* ============================================================== */}
       {/* 📱 CONTENEDOR TIPO APLICACIÓN MÓVIL CENTRADO (Móvil / Web)      */}
       {/* ============================================================== */}
-      <div className="flex-1 min-h-0 w-full flex flex-col items-center justify-center sm:py-6 px-0 sm:px-4 overflow-hidden">
+      <div className="flex-1 min-h-0 w-full overflow-x-hidden flex flex-col items-center justify-center sm:py-6 px-0 sm:px-4 overflow-y-hidden">
         {/* Barra superior de herramientas en desktop */}
         <div className="w-full max-w-[480px] hidden sm:flex items-center justify-between mb-3 px-4 py-2 rounded-2xl bg-[#1E2022] border border-slate-800 text-xs shadow-md shrink-0">
           <div className="flex items-center gap-2">
@@ -338,9 +335,9 @@ const AppContent = () => {
           </button>
         </div>
 
-        {/* Marco Principal del Dispositivo (App Shell h-dvh con scroll exclusivo en <main>) */}
-        <div className="w-full sm:max-w-[480px] mx-auto relative flex-1 min-h-0 sm:flex-none sm:h-[min(880px,92dvh)] overflow-hidden flex flex-col bg-white dark:bg-[#0B1726] sm:rounded-[44px] sm:border-[8px] sm:border-[#2A2E33] shadow-[0_25px_70px_rgba(0,0,0,0.85)]">
-          {/* Cabecera Estilizada Fija en la Cima */}
+        {/* Marco Principal del Dispositivo (App Shell min-h-[100dvh] con áreas seguras para Notch / Isla Dinámica) */}
+        <div className="w-full sm:max-w-[480px] mx-auto relative flex-1 min-h-0 sm:flex-none sm:h-[min(880px,92dvh)] overflow-x-hidden overflow-y-hidden flex flex-col bg-white dark:bg-[#0B1726] sm:rounded-[44px] sm:border-[8px] sm:border-[#2A2E33] shadow-[0_25px_70px_rgba(0,0,0,0.85)]">
+          {/* Cabecera Estilizada Fija en la Cima con Safe Area Top */}
           <Encabezado
             title={getHeaderTitle()}
             showBack={isSubViewActive && !(subView === 'chat' && botStage === 'chat')}
@@ -352,13 +349,16 @@ const AppContent = () => {
             }}
           />
 
+          {/* Sistema de Notificaciones Compacto de Cola Única (debajo del Header, sin tapar Isla Dinámica) */}
+          <NordToastGroup insideFrame={true} />
+
           {/* Único Contenedor con Scroll Vertical (o contenedor fijo para vistas con scroll propio) */}
           <main
             ref={mainRef}
             className={`flex-1 min-h-0 w-full overflow-x-hidden overscroll-y-none bg-white dark:bg-[#0B1726] rounded-t-[28px] -mt-6 relative z-20 no-scrollbar ${
               subView === 'chat' || subView === 'contact'
                 ? 'overflow-hidden flex flex-col pb-0'
-                : 'overflow-y-auto pb-0'
+                : 'overflow-y-auto pb-[env(safe-area-inset-bottom,0px)]'
             }`}
           >
             <AnimatePresence mode="wait">

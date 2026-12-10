@@ -1,6 +1,81 @@
-import { useRef, useEffect, useState } from 'react';
-import { Waves, Pause, Play, Gauge } from 'lucide-react';
+import { useRef, useEffect, useState, useId } from 'react';
+import { Pause, Play, Gauge } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
+
+/**
+ * Ilustración SVG a color de tubería hidráulica con corriente de agua y flechas de caudal
+ */
+const IconoFlujoTuberia = ({ active }) => {
+  const uid = useId().replace(/:/g, '');
+
+  return (
+    <div
+      className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 border shadow-xs transition-colors ${
+        active
+          ? 'bg-gradient-to-br from-cyan-100 to-teal-100 dark:from-cyan-500/20 dark:to-teal-600/25 border-cyan-400/35'
+          : 'bg-gradient-to-br from-slate-100 to-cyan-50 dark:from-slate-800/80 dark:to-cyan-950/40 border-slate-300/60 dark:border-slate-700/70'
+      }`}
+    >
+      <svg viewBox="0 0 40 40" className="w-8 h-8" aria-hidden="true">
+        <defs>
+          <linearGradient id={`pipeWater-${uid}`} x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#22D3EE" />
+            <stop offset="100%" stopColor="#0D9488" />
+          </linearGradient>
+          <linearGradient id={`pipeMetal-${uid}`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#38BDF8" />
+            <stop offset="50%" stopColor="#0284C7" />
+            <stop offset="100%" stopColor="#0F766E" />
+          </linearGradient>
+        </defs>
+
+        {/* Cuerpo de la tubería con flujo en tonos cian y turquesa */}
+        <rect
+          x="7"
+          y="13"
+          width="26"
+          height="14"
+          rx="4"
+          fill={`url(#pipeWater-${uid})`}
+          fillOpacity={active ? '0.95' : '0.45'}
+        />
+
+        {/* Brillo superior 3D de la tubería */}
+        <path
+          d="M9 16.2H31"
+          stroke="#ECFEFF"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+          strokeOpacity="0.6"
+        />
+
+        {/* Bridas izquierda y derecha */}
+        <rect x="4" y="10.5" width="4.5" height="19" rx="2.2" fill={`url(#pipeMetal-${uid})`} />
+        <rect x="31.5" y="10.5" width="4.5" height="19" rx="2.2" fill={`url(#pipeMetal-${uid})`} />
+
+        {/* Flechas direccionales de caudal en movimiento */}
+        <path
+          d="M14.5 16.5L18.5 20L14.5 23.5"
+          fill="none"
+          stroke="#FFFFFF"
+          strokeWidth="2.1"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeOpacity={active ? '0.95' : '0.65'}
+        />
+        <path
+          d="M21.5 16.5L25.5 20L21.5 23.5"
+          fill="none"
+          stroke="#FFFFFF"
+          strokeWidth="2.1"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeOpacity={active ? '0.95' : '0.4'}
+        />
+      </svg>
+    </div>
+  );
+};
 
 export const AnimacionFlujoAgua = ({
   initialFlowing = true,
@@ -70,9 +145,9 @@ export const AnimacionFlujoAgua = ({
         const count = 10;
         ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
         for (let i = 0; i < count; i++) {
-          const t = (i / count + phaseRef.current) % 1.0;
-          const x = 4 + t * (width - 8);
-          const y = pipeY + pipeH / 2 + Math.sin(t * Math.PI * 4 + i) * 4;
+          const tVal = (i / count + phaseRef.current) % 1.0;
+          const x = 4 + tVal * (width - 8);
+          const y = pipeY + pipeH / 2 + Math.sin(tVal * Math.PI * 4 + i) * 4;
           const r = 2.2 + (i % 2) * 1.1;
 
           ctx.beginPath();
@@ -106,18 +181,10 @@ export const AnimacionFlujoAgua = ({
   }, [isFlowing]);
 
   return (
-    <div className="liquid-glass p-6 sm:p-7 overflow-hidden space-y-4">
+    <div className="liquid-glass p-5 sm:p-6 overflow-hidden space-y-4">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-3.5 min-w-0">
-          <div
-            className={`w-11 h-11 rounded-xl flex items-center justify-center border shrink-0 ${
-              isFlowing
-                ? 'bg-emerald-500/15 border-emerald-400/30 text-emerald-400'
-                : 'bg-slate-500/15 border-slate-400/30 text-slate-400'
-            }`}
-          >
-            <Waves className="w-5 h-5" />
-          </div>
+          <IconoFlujoTuberia active={isFlowing} />
           <div className="min-w-0">
             <h4 className="font-bold text-base sm:text-lg text-slate-900 dark:text-white truncate">
               {t('flow.title')}

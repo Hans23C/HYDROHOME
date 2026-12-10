@@ -9,6 +9,11 @@ import {
   testEsp32PumpPulse,
   triggerEsp32Welcome,
 } from '../services/esp32Service';
+import {
+  crearCanalHydroHome,
+  solicitarPermisoNotificacionesNativas,
+  enviarNotificacionTelefono,
+} from '../utils/notificacionesNativas';
 
 const EMPTY_ESP32_DATA = {
   mode: 'local',
@@ -453,18 +458,32 @@ export const AuthProvider = ({ children }) => {
   // Sistema de Toasts estilo Nordhealth
   const [toasts, setToasts] = useState([]);
 
-  const sendNativeNotification = (title, body) => {
-    if (typeof window === 'undefined' || !('Notification' in window)) return;
-    if (Notification.permission !== 'granted') return;
-    try {
-      new Notification(title, {
-        body,
-        icon: '/assets/images/Logo_Hydro_home_clean.png',
-      });
-    } catch {
-      // Ignorar entornos móviles que bloquean el constructor Notification directo
-    }
-  };
+  // Inicializar canal de notificaciones nativas Android y solicitar permisos en primer arranque
+  useEffect(() => {
+    if (!notificacionesActivas) return;
+    let active = true;
+    (async () => {
+      try {
+        await crearCanalHydroHome();
+        if (active) {
+          await solicitarPermisoNotificacionesNativas();
+        }
+      } catch {
+        // Ignorar en entornos sin soporte nativo
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [notificacionesActivas]);
+
+  const sendNativeNotification = useCallback((title, body, extra = {}) => {
+    enviarNotificacionTelefono({
+      titulo: title,
+      mensaje: body,
+      extra,
+    });
+  }, []);
 
   // =========================================================================
   // FUNCIONES DE CONTROL DE USUARIO & AUTENTICACIÓN
@@ -1036,27 +1055,60 @@ export const AuthProvider = ({ children }) => {
     setShowNotificationBanner(false);
   }, []);
 
-  const addToast = ({
-    title,
-    message,
-    variant = 'info',
-    actionText,
-    onAction,
-    duration = 5000,
-    isAlert = false,
-    force = false,
-  }) => {
-    if (isAlert && !notificacionesActivas && !force) {
-      return;
-    }
-    const id = `toast-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`;
-    const newToast = { id, title, message, variant, actionText, onAction, duration };
-    setToasts((prev) => [...prev, newToast]);
-  };
+  const MAX_VISIBLE_TOASTS = 1;
+  const DEFAULT_TOAST_DURATION = 3200;
 
-  const removeToast = (id) => {
+  const addToast = useCallback(
+    ({
+      title,
+      message,
+      variant = 'info',
+      actionText,
+      onAction,
+      duration = DEFAULT_TOAST_DURATION,
+      isAlert = false,
+      force = false,
+    }) => {
+      // Respeta estrictamente el interruptor de Notificaciones en Mi Perfil
+      if (!notificacionesActivas && !force) {
+        return;
+      }
+
+      const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const safeDuration =
+        typeof duration === 'number' && duration > 0
+          ? Math.min(duration, DEFAULT_TOAST_DURATION)
+          : DEFAULT_TOAST_DURATION;
+
+      const newToast = {
+        id,
+        title,
+        message,
+        variant,
+        actionText,
+        onAction,
+        duration: safeDuration,
+        isAlert,
+        force,
+      };
+
+      // Cola única estricta (maxVisible = 1): reemplaza suavemente la alerta activa sin apilarlas
+      setToasts([newToast].slice(-MAX_VISIBLE_TOASTS));
+
+      // Si las notificaciones están activas en Mi Perfil y es una alerta operativa, lanza notificación real al teléfono
+      if (
+        notificacionesActivas &&
+        (isAlert || variant === 'warning' || variant === 'danger')
+      ) {
+        sendNativeNotification(title, message, { variant, isAlert });
+      }
+    },
+    [notificacionesActivas, sendNativeNotification]
+  );
+
+  const removeToast = useCallback((id) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
-  };
+  }, []);
 
   const updateAvatar = (style, seed) => {
     if (!user) return;
@@ -1111,22 +1163,19 @@ export const AuthProvider = ({ children }) => {
     }
 
     if (nextValue) {
-      if (typeof window !== 'undefined' && 'Notification' in window) {
-        try {
-          let permission = Notification.permission;
-          if (permission === 'default') {
-            permission = await Notification.requestPermission();
-          }
-          if (permission === 'granted') {
-            sendNativeNotification(
-              'Hydro Home',
+      try {
+        await crearCanalHydroHome();
+        const permisoConcedido = await solicitarPermisoNotificacionesNativas();
+        if (permisoConcedido) {
+          await enviarNotificacionTelefono({
+            titulo: 'HYDROHOME · Notificaciones activadas en este dispositivo',
+            mensaje:
               feedback.nativeBody ||
-                'Alertas de nivel bajo de cisterna y detección de fugas activadas.'
-            );
-          }
-        } catch {
-          // Ignorar si el navegador bloquea la solicitud de permisos
+              'Alertas de nivel bajo de cisterna, presión, fugas y estado del ESP32 activadas.',
+          });
         }
+      } catch {
+        // Ignorar si el navegador o dispositivo bloquea permisos
       }
 
       addToast({

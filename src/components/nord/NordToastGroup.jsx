@@ -1,32 +1,41 @@
-import React from 'react';
+import { AnimatePresence } from 'motion/react';
 import { useAuth } from '../../context/AuthContext';
 import { NordToast } from './NordToast';
 
-export const NordToastGroup = ({ position = 'top-right' }) => {
-  const { toasts, removeToast } = useAuth();
+const MAX_VISIBLE_TOASTS = 1;
 
-  if (!toasts || toasts.length === 0) return null;
+export const NordToastGroup = ({ insideFrame = false }) => {
+  const { toasts, removeToast, notificacionesActivas } = useAuth();
 
-  const positionClasses = {
-    'top-right': 'top-5 right-4 sm:right-6 items-end',
-    'top-center': 'top-5 left-1/2 -translate-x-1/2 items-center',
-    'bottom-right': 'bottom-5 right-4 sm:right-6 items-end',
-    'bottom-center': 'bottom-24 left-1/2 -translate-x-1/2 items-center',
-  }[position] || 'top-5 right-4 sm:right-6 items-end';
+  // Respeta el interruptor de notificaciones de Mi Perfil (solo permite avisos con force: true)
+  const eligibleToasts = Array.isArray(toasts)
+    ? notificacionesActivas
+      ? toasts
+      : toasts.filter((toast) => toast.force)
+    : [];
+
+  // Garantiza estrictamente 1 sola notificación visible a la vez (maxVisible = 1)
+  const activeToast =
+    eligibleToasts.length > 0
+      ? eligibleToasts.slice(-MAX_VISIBLE_TOASTS)[0]
+      : null;
+
+  const positioningMode = insideFrame ? 'absolute' : 'fixed';
 
   return (
     <div
       aria-label="Notificaciones del sistema"
-      className={`fixed z-50 pointer-events-none flex flex-col gap-3 max-w-md w-full px-4 ${positionClasses}`}
+      className={`${positioningMode} top-[calc(env(safe-area-inset-top,0px)+68px)] left-3 right-3 mx-auto max-w-md z-40 pointer-events-none flex flex-col items-center`}
     >
-      {toasts.map((toast) => (
-        <div key={toast.id} className="pointer-events-auto">
+      <AnimatePresence mode="wait">
+        {activeToast && (
           <NordToast
-            {...toast}
+            key={activeToast.id}
+            {...activeToast}
             onDismiss={removeToast}
           />
-        </div>
-      ))}
+        )}
+      </AnimatePresence>
     </div>
   );
 };

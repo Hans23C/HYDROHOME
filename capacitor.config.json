@@ -1,0 +1,18 @@
+{
+  "appId": "com.hydrohome.app",
+  "appName": "HYDROHOME",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "backgroundColor": "#0F172A"
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_hydrohome",
+      "iconColor": "#0284C7",
+      "sound": "default"
+    }
+  }
+}

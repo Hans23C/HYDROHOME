@@ -164,59 +164,153 @@ const obtenerContextoViviendaActiva = () => {
 };
 
 // ============================================================================
-// CARGA DEL LOGOTIPO OFICIAL (/assets/images/Home_white.png -> PNG Data URL)
+// CARGA BLINDADA DEL LOGOTIPO OFICIAL (Con timeout corto y soporte APK / file://)
 // ============================================================================
+const cargarImagenConTimeout = (src, timeoutMs = 1800) =>
+  new Promise((resolve, reject) => {
+    const img = new Image();
+    let settled = false;
+
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      reject(new Error('Timeout al cargar logotipo'));
+    }, timeoutMs);
+
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try {
+        const targetW = 600;
+        const aspectRatio = img.naturalWidth / Math.max(1, img.naturalHeight);
+        const targetH = Math.max(80, Math.round(targetW / aspectRatio));
+        const canvas = document.createElement('canvas');
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Sin contexto 2D'));
+          return;
+        }
+        ctx.clearRect(0, 0, targetW, targetH);
+        ctx.drawImage(img, 0, 0, targetW, targetH);
+        resolve({
+          dataUrl: canvas.toDataURL('image/png'),
+          aspectRatio,
+        });
+      } catch (err) {
+        reject(err);
+      }
+    };
+    img.onerror = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(new Error('Error al decodificar logotipo'));
+    };
+    img.src = src;
+  });
+
 const cargarLogoDataUrlPng = async () => {
   const rutasCandidatas = [
+    './assets/images/Home_white.png',
     '/assets/images/Home_white.png',
+    './assets/images/Home.png',
     '/assets/images/Home.png',
+    './assets/images/Logo_Hydro_home_transparent.png',
     '/assets/images/Logo_Hydro_home_transparent.png',
   ];
 
+  const TIMEOUT_MS = 1800;
+
   for (const ruta of rutasCandidatas) {
+    // Intento 1: fetch con AbortController + Blob URL (ideal para HTTPS / Capacitor localhost)
     try {
-      const response = await fetch(ruta);
-      if (!response.ok) continue;
-      const blob = await response.blob();
-      const objectUrl = URL.createObjectURL(blob);
-
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const fetchTimer = controller ? setTimeout(() => controller.abort(), TIMEOUT_MS) : null;
+      let response;
       try {
-        const result = await new Promise((resolve, reject) => {
-          const img = new Image();
-          img.crossOrigin = 'anonymous';
-          img.onload = () => {
-            const targetW = 600;
-            const aspectRatio = img.naturalWidth / Math.max(1, img.naturalHeight);
-            const targetH = Math.max(80, Math.round(targetW / aspectRatio));
-            const canvas = document.createElement('canvas');
-            canvas.width = targetW;
-            canvas.height = targetH;
-            const ctx = canvas.getContext('2d');
-            if (!ctx) {
-              reject(new Error('Sin contexto 2D'));
-              return;
-            }
-            ctx.clearRect(0, 0, targetW, targetH);
-            ctx.drawImage(img, 0, 0, targetW, targetH);
-            resolve({
-              dataUrl: canvas.toDataURL('image/png'),
-              aspectRatio,
-            });
-          };
-          img.onerror = reject;
-          img.src = objectUrl;
-        });
-
-        return result;
+        response = await fetch(ruta, controller ? { signal: controller.signal } : undefined);
       } finally {
-        URL.revokeObjectURL(objectUrl);
+        if (fetchTimer) clearTimeout(fetchTimer);
+      }
+
+      if (response && response.ok) {
+        const blob = await response.blob();
+        const objectUrl = URL.createObjectURL(blob);
+        try {
+          const result = await cargarImagenConTimeout(objectUrl, TIMEOUT_MS);
+          if (result?.dataUrl) return result;
+        } finally {
+          URL.revokeObjectURL(objectUrl);
+        }
       }
     } catch {
-      // Intentar siguiente ruta candidata
+      // Continuar al respaldo directo <img> para entornos file:// en WebView Android
+    }
+
+    // Intento 2: carga directa con <img> (respaldo seguro en APK WebView con esquema file://)
+    try {
+      const directResult = await cargarImagenConTimeout(ruta, TIMEOUT_MS);
+      if (directResult?.dataUrl) return directResult;
+    } catch {
+      // Intentar siguiente ruta candidata sin abortar la generación del PDF
     }
   }
 
   return null;
+};
+
+// Emblema vectorial corporativo de respaldo (cuando el logotipo externo no carga en WebView/APK)
+const dibujarEmblemaVectorialHydroHome = (doc, marginX, bannerH) => {
+  const centerY = (bannerH - 1.1) / 2;
+  const badgeX = marginX + 5.5;
+
+  // Círculo luminoso cian de marca
+  doc.setFillColor(...PDF_COLORS.cyanAccent);
+  doc.circle(badgeX, centerY, 5.2, 'F');
+
+  // Gota estilizada blanca en el centro
+  doc.setFillColor(...PDF_COLORS.white);
+  doc.triangle(
+    badgeX,
+    centerY - 3.1,
+    badgeX - 2.2,
+    centerY + 0.6,
+    badgeX + 2.2,
+    centerY + 0.6,
+    'F'
+  );
+  doc.circle(badgeX, centerY + 1.0, 2.2, 'F');
+
+  // Tipografía institucional HYDRO HOME
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11.5);
+  doc.setTextColor(...PDF_COLORS.white);
+  doc.text('HYDRO', marginX + 13.2, centerY - 0.3);
+
+  doc.setTextColor(...PDF_COLORS.cyanLight);
+  doc.text('HOME', marginX + 13.2, centerY + 4.2);
+};
+
+// Helper seguro para bordes redondeados en Canvas (compatibilidad con Android WebView antiguos)
+const trazarRectRedondeado = (ctx, x, y, width, height, radius) => {
+  if (typeof ctx.roundRect === 'function') {
+    ctx.roundRect(x, y, width, height, radius);
+    return;
+  }
+  const r = Array.isArray(radius) ? radius[0] : radius;
+  const safeR = Math.min(r || 0, width / 2, height / 2);
+  ctx.moveTo(x + safeR, y);
+  ctx.lineTo(x + width - safeR, y);
+  ctx.quadraticCurveTo(x + width, y, x + width, y + safeR);
+  ctx.lineTo(x + width, y + height);
+  ctx.lineTo(x, y + height);
+  ctx.lineTo(x, y + safeR);
+  ctx.quadraticCurveTo(x, y, x + safeR, y);
+  ctx.closePath();
 };
 
 // ============================================================================
@@ -315,7 +409,7 @@ const generarGraficaConsumoDiarioPng = (datosDiarios) => {
 
     ctx.fillStyle = grad;
     ctx.beginPath();
-    ctx.roundRect(x, y, barW, barH, [7, 7, 0, 0]);
+    trazarRectRedondeado(ctx, x, y, barW, barH, [7, 7, 0, 0]);
     ctx.fill();
 
     ctx.fillStyle = '#0F172A';
@@ -492,7 +586,7 @@ const generarGraficaMensualPng = (datosMensuales) => {
     grad.addColorStop(1, '#1E3A8A');
     ctx.fillStyle = grad;
     ctx.beginPath();
-    ctx.roundRect(x, y, barW, barH, [8, 8, 0, 0]);
+    trazarRectRedondeado(ctx, x, y, barW, barH, [8, 8, 0, 0]);
     ctx.fill();
 
     ctx.fillStyle = '#0F172A';
@@ -747,7 +841,12 @@ export const exportarBitacoraPdf = async () => {
     filasDiarias,
   } = construirDatosConsolidados(info, lecturas);
 
-  const logoInfo = await cargarLogoDataUrlPng();
+  let logoInfo;
+  try {
+    logoInfo = await cargarLogoDataUrlPng();
+  } catch {
+    logoInfo = null;
+  }
 
   // Crear documento Carta Vertical (215.9 x 279.4 mm)
   const doc = new jsPDF({
@@ -787,19 +886,23 @@ export const exportarBitacoraPdf = async () => {
   doc.setFillColor(...PDF_COLORS.cyanAccent);
   doc.rect(0, bannerH - 1.1, pageW, 1.1, 'F');
 
-  // Logotipo oficial
+  // Logotipo oficial (blindado: si falla en APK/WebView dibuja emblema vectorial Hydro Home)
+  let logoRenderizado = false;
   if (logoInfo?.dataUrl) {
-    const maxLogoW = 50;
-    const targetLogoH = 9.8;
-    const computedW = Math.min(maxLogoW, targetLogoH * logoInfo.aspectRatio);
-    const computedH = computedW / logoInfo.aspectRatio;
-    const logoY = (bannerH - 1.1 - computedH) / 2;
-    doc.addImage(logoInfo.dataUrl, 'PNG', marginX, logoY, computedW, computedH);
-  } else {
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(14);
-    doc.setTextColor(...PDF_COLORS.cyanLight);
-    doc.text('HYDRO HOME', marginX, 17);
+    try {
+      const maxLogoW = 50;
+      const targetLogoH = 9.8;
+      const computedW = Math.min(maxLogoW, targetLogoH * logoInfo.aspectRatio);
+      const computedH = computedW / logoInfo.aspectRatio;
+      const logoY = (bannerH - 1.1 - computedH) / 2;
+      doc.addImage(logoInfo.dataUrl, 'PNG', marginX, logoY, computedW, computedH);
+      logoRenderizado = true;
+    } catch {
+      logoRenderizado = false;
+    }
+  }
+  if (!logoRenderizado) {
+    dibujarEmblemaVectorialHydroHome(doc, marginX, bannerH);
   }
 
   // Título en blanco y cian + fecha/hora exacta de emisión
@@ -1246,7 +1349,7 @@ export const exportarBitacoraPdf = async () => {
   }
 
   // ==========================================================================
-  // DESCARGA AUTOMÁTICA DEL ARCHIVO PDF
+  // GUARDADO Y APERTURA MULTI-ENTORNO (APK ANDROID + WEB MÓVIL + ESCRITORIO)
   // ==========================================================================
   const fechaArchivo = `${ahora.getFullYear()}-${String(ahora.getMonth() + 1).padStart(2, '0')}-${String(ahora.getDate()).padStart(2, '0')}`;
   const nombreVivienda = info.systemName
@@ -1255,10 +1358,496 @@ export const exportarBitacoraPdf = async () => {
     .replace(/[^a-zA-Z0-9]+/g, '_')
     .replace(/^_|_$/g, '');
 
-  const nombreArchivo = `HydroHome_Bitacora_${nombreVivienda || 'Sistema'}_${fechaArchivo}.pdf`;
-  doc.save(nombreArchivo);
+  const nombreArchivo = `Bitacora_HydroHome_${nombreVivienda || 'Sistema'}_${fechaArchivo}_${ahora.getTime().toString().slice(-4)}.pdf`;
+  const resultadoExportacion = await guardarYAbrirPdfMultiEntorno(doc, {
+    nombreArchivo,
+    titulo: `Bitácora Hydro Home · ${info.systemName}`,
+    totalPaginas: totalPages,
+  });
 
-  return true;
+  return resultadoExportacion;
+};
+
+// ============================================================================
+// MOTOR DE EXPORTACIÓN PDF MULTI-ENTORNO (CAPACITOR / CORDOVA / WEBVIEW / WEB)
+// ============================================================================
+const detectarEntornoHibrido = () => {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') {
+    return {
+      isCapacitor: false,
+      isCordova: false,
+      isAndroidWebView: false,
+      isMobile: false,
+    };
+  }
+
+  const ua = navigator.userAgent || '';
+  const cap = window.Capacitor;
+  const isCapacitor = Boolean(
+    cap &&
+      (typeof cap.isNativePlatform === 'function'
+        ? cap.isNativePlatform()
+        : Boolean(cap.Plugins?.Filesystem))
+  );
+  const isCordova = Boolean(
+    window.cordova && typeof window.resolveLocalFileSystemURL === 'function'
+  );
+  const isAndroid = /Android/i.test(ua);
+  const isAndroidWebView = Boolean(
+    isCapacitor ||
+      isCordova ||
+      /;\s*wv\)/i.test(ua) ||
+      (isAndroid && /Version\/[\d.]+/i.test(ua)) ||
+      window.Android ||
+      window.AndroidInterface ||
+      window.ReactNativeWebView
+  );
+  const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua) || isAndroidWebView;
+
+  return { isCapacitor, isCordova, isAndroidWebView, isMobile };
+};
+
+const blobADataUrl = (blob) =>
+  new Promise((resolve, reject) => {
+    try {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        if (typeof reader.result === 'string') {
+          resolve(reader.result);
+        } else {
+          reject(new Error('No se pudo convertir el PDF a Data URL'));
+        }
+      };
+      reader.onerror = () => reject(new Error('Error leyendo Blob del PDF'));
+      reader.readAsDataURL(blob);
+    } catch (err) {
+      reject(err);
+    }
+  });
+
+const dispararDescargaEnlace = (href, nombreArchivo) => {
+  const link = document.createElement('a');
+  link.href = href;
+  link.download = nombreArchivo;
+  link.rel = 'noopener noreferrer';
+  link.style.display = 'none';
+  document.body.appendChild(link);
+  link.click();
+  setTimeout(() => {
+    try {
+      document.body.removeChild(link);
+    } catch {
+      // Ignorar si ya fue removido
+    }
+  }, 300);
+};
+
+// Caso A: Capacitor nativo (window.Capacitor.Plugins.Filesystem + Share / FileOpener)
+const guardarConCapacitor = async ({ pdfBase64, nombreArchivo, titulo }) => {
+  const plugins = window?.Capacitor?.Plugins;
+  const Filesystem = plugins?.Filesystem;
+  const Share = plugins?.Share;
+  const FileOpener = plugins?.FileOpener || plugins?.FileOpener2;
+
+  if (!Filesystem || typeof Filesystem.writeFile !== 'function') {
+    return { handled: false };
+  }
+
+  let uri = null;
+  const directorios = ['CACHE', 'DOCUMENTS'];
+  for (const directory of directorios) {
+    try {
+      const resultado = await Filesystem.writeFile({
+        path: nombreArchivo,
+        data: pdfBase64,
+        directory,
+        recursive: true,
+      });
+      if (resultado?.uri) {
+        uri = resultado.uri;
+        break;
+      }
+    } catch {
+      // Probar siguiente directorio permitido en Android Scoped Storage
+    }
+  }
+
+  if (!uri) {
+    return { handled: false };
+  }
+
+  if (Share && typeof Share.share === 'function') {
+    try {
+      await Share.share({
+        title: titulo,
+        text: 'Bitácora oficial de telemetría y consumo Hydro Home (.pdf)',
+        url: uri,
+        dialogTitle: 'Guardar o abrir Bitácora PDF',
+      });
+      return { handled: true, method: 'capacitor-share', uri, nombreArchivo };
+    } catch (err) {
+      if (err?.name === 'AbortError' || /cancel/i.test(String(err?.message || ''))) {
+        return { handled: true, method: 'capacitor-share-cancelled', uri, nombreArchivo };
+      }
+    }
+  }
+
+  if (FileOpener && typeof FileOpener.open === 'function') {
+    try {
+      await FileOpener.open({ filePath: uri, contentType: 'application/pdf' });
+      return { handled: true, method: 'capacitor-opener', uri, nombreArchivo };
+    } catch {
+      // Continuar
+    }
+  }
+
+  return { handled: true, method: 'capacitor-file', uri, nombreArchivo };
+};
+
+// Caso B1: Cordova nativo (cordova-plugin-file + fileOpener2 / socialsharing)
+const guardarConCordova = async ({ pdfBlob, nombreArchivo, titulo }) => {
+  if (!window?.cordova || typeof window.resolveLocalFileSystemURL !== 'function') {
+    return { handled: false };
+  }
+
+  const dirs = [
+    window.cordova.file?.externalRootDirectory
+      ? `${window.cordova.file.externalRootDirectory}Download/`
+      : null,
+    window.cordova.file?.externalCacheDirectory,
+    window.cordova.file?.cacheDirectory,
+    window.cordova.file?.dataDirectory,
+  ].filter(Boolean);
+
+  for (const dirPath of dirs) {
+    try {
+      const fileUrl = await new Promise((resolve, reject) => {
+        window.resolveLocalFileSystemURL(
+          dirPath,
+          (dirEntry) => {
+            dirEntry.getFile(
+              nombreArchivo,
+              { create: true, exclusive: false },
+              (fileEntry) => {
+                fileEntry.createWriter((fileWriter) => {
+                  fileWriter.onwriteend = () => resolve(fileEntry.toURL());
+                  fileWriter.onerror = (e) => reject(e);
+                  fileWriter.write(pdfBlob);
+                }, reject);
+              },
+              reject
+            );
+          },
+          reject
+        );
+      });
+
+      if (window.cordova.plugins?.fileOpener2?.open) {
+        await new Promise((resolve) => {
+          window.cordova.plugins.fileOpener2.open(fileUrl, 'application/pdf', {
+            success: () => resolve(true),
+            error: () => resolve(false),
+          });
+        });
+        return { handled: true, method: 'cordova-opener', uri: fileUrl, nombreArchivo };
+      }
+
+      if (window.plugins?.socialsharing?.shareWithOptions) {
+        window.plugins.socialsharing.shareWithOptions({
+          subject: titulo,
+          message: 'Bitácora oficial de telemetría Hydro Home',
+          files: [fileUrl],
+        });
+        return { handled: true, method: 'cordova-share', uri: fileUrl, nombreArchivo };
+      }
+
+      return { handled: true, method: 'cordova-file', uri: fileUrl, nombreArchivo };
+    } catch {
+      // Intentar siguiente directorio Cordova
+    }
+  }
+
+  return { handled: false };
+};
+
+// Caso B2: Puente JavascriptInterface personalizado en APK WebView Android
+const guardarConPuenteAndroid = ({ pdfBase64, pdfDataUri, nombreArchivo }) => {
+  const bridge = window?.Android || window?.AndroidInterface || window?.HydroAndroid;
+  if (!bridge) return { handled: false };
+
+  try {
+    if (typeof bridge.savePdf === 'function') {
+      bridge.savePdf(pdfBase64, nombreArchivo);
+      return { handled: true, method: 'android-bridge' };
+    }
+    if (typeof bridge.downloadPdf === 'function') {
+      bridge.downloadPdf(pdfDataUri, nombreArchivo);
+      return { handled: true, method: 'android-bridge' };
+    }
+    if (typeof bridge.saveBase64File === 'function') {
+      bridge.saveBase64File(pdfBase64, nombreArchivo, 'application/pdf');
+      return { handled: true, method: 'android-bridge' };
+    }
+  } catch {
+    // Continuar con el siguiente método
+  }
+  return { handled: false };
+};
+
+// Caso B3: Web Share API con archivo PDF nativo (compatible con Android WebView moderno y móviles)
+const compartirConWebShareApi = async ({ pdfFile, titulo }) => {
+  if (!pdfFile || typeof navigator === 'undefined' || typeof navigator.share !== 'function') {
+    return { handled: false };
+  }
+
+  try {
+    const canShareFiles =
+      typeof navigator.canShare === 'function'
+        ? navigator.canShare({ files: [pdfFile] })
+        : false;
+    if (!canShareFiles) {
+      return { handled: false };
+    }
+
+    await navigator.share({
+      title: titulo,
+      text: 'Bitácora oficial de telemetría y consumo Hydro Home (.pdf)',
+      files: [pdfFile],
+    });
+    return { handled: true, method: 'web-share-api' };
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      // El usuario cerró el menú compartir voluntariamente
+      return { handled: true, method: 'web-share-cancelled' };
+    }
+    return { handled: false };
+  }
+};
+
+// Modal ligero de respaldo para Android WebView puro (garantiza gesto táctil fresco para compartir/guardar/abrir)
+const mostrarModalExportacionMovil = ({
+  pdfBlob,
+  pdfDataUri,
+  pdfFile,
+  nombreArchivo,
+  titulo,
+  totalPaginas,
+}) => {
+  if (typeof document === 'undefined') return;
+
+  const existing = document.getElementById('hydro-pdf-export-modal');
+  if (existing) existing.remove();
+
+  const isDark = document.documentElement.classList.contains('dark');
+  const sizeKb = Math.max(1, Math.round(pdfBlob.size / 1024));
+  const blobUrl = URL.createObjectURL(pdfBlob);
+
+  const overlay = document.createElement('div');
+  overlay.id = 'hydro-pdf-export-modal';
+  overlay.setAttribute('role', 'dialog');
+  overlay.setAttribute('aria-modal', 'true');
+  overlay.style.cssText = [
+    'position:fixed',
+    'inset:0',
+    'z-index:99999',
+    'display:flex',
+    'align-items:flex-end',
+    'justify-content:center',
+    'padding:16px',
+    'padding-bottom:max(env(safe-area-inset-bottom, 0px), 18px)',
+    'background:rgba(2, 6, 23, 0.72)',
+    'backdrop-filter:blur(6px)',
+    '-webkit-backdrop-filter:blur(6px)',
+    'font-family:var(--font-sans, system-ui, -apple-system, sans-serif)',
+  ].join(';');
+
+  const card = document.createElement('div');
+  card.style.cssText = [
+    'width:100%',
+    'max-width:420px',
+    'border-radius:26px',
+    'padding:20px',
+    isDark
+      ? 'background:#0F172A;color:#F8FAFC;border:1px solid rgba(56,189,248,0.3)'
+      : 'background:#FFFFFF;color:#0F172A;border:1px solid #E2E8F0',
+    'box-shadow:0 24px 60px rgba(0,0,0,0.45)',
+  ].join(';');
+
+  const cleanup = () => {
+    try {
+      overlay.remove();
+    } catch {
+      // Ignorar
+    }
+    setTimeout(() => {
+      try {
+        URL.revokeObjectURL(blobUrl);
+      } catch {
+        // Ignorar
+      }
+    }, 30000);
+  };
+
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay) cleanup();
+  });
+
+  const canShareNow =
+    Boolean(pdfFile) &&
+    typeof navigator !== 'undefined' &&
+    typeof navigator.share === 'function' &&
+    typeof navigator.canShare === 'function' &&
+    (() => {
+      try {
+        return navigator.canShare({ files: [pdfFile] });
+      } catch {
+        return false;
+      }
+    })();
+
+  card.innerHTML = `
+    <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:14px;">
+      <div>
+        <div style="font-size:15px;font-weight:800;line-height:1.25;">Bitácora PDF Lista</div>
+        <div style="font-size:12px;margin-top:4px;opacity:0.75;word-break:break-all;">${nombreArchivo}</div>
+        <div style="font-size:11px;margin-top:4px;color:#06B6D4;font-weight:700;">${totalPaginas} páginas · ${sizeKb} KB</div>
+      </div>
+      <button id="hydro-pdf-close-btn" type="button" aria-label="Cerrar" style="width:32px;height:32px;border-radius:12px;border:none;cursor:pointer;font-size:18px;font-weight:700;background:${isDark ? 'rgba(255,255,255,0.08)' : '#F1F5F9'};color:${isDark ? '#CBD5E1' : '#475569'};">×</button>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:10px;">
+      ${
+        canShareNow
+          ? `<button id="hydro-pdf-share-btn" type="button" style="width:100%;padding:12px 16px;border-radius:16px;border:none;cursor:pointer;font-size:13px;font-weight:800;color:#082F49;background:linear-gradient(135deg,#38BDF8,#06B6D4);">Compartir / Guardar PDF en Teléfono</button>`
+          : ''
+      }
+      <button id="hydro-pdf-download-btn" type="button" style="width:100%;padding:12px 16px;border-radius:16px;border:none;cursor:pointer;font-size:13px;font-weight:800;color:#FFFFFF;background:linear-gradient(135deg,#1D4ED8,#0284C7);">Descargar archivo (.pdf)</button>
+      <button id="hydro-pdf-open-btn" type="button" style="width:100%;padding:11px 16px;border-radius:16px;cursor:pointer;font-size:12.5px;font-weight:700;background:${isDark ? 'rgba(255,255,255,0.07)' : '#F8FAFC'};color:${isDark ? '#E2E8F0' : '#1E293B'};border:1px solid ${isDark ? 'rgba(148,163,184,0.25)' : '#CBD5E1'};">Abrir vista previa PDF</button>
+    </div>
+  `;
+
+  overlay.appendChild(card);
+  document.body.appendChild(overlay);
+
+  card.querySelector('#hydro-pdf-close-btn')?.addEventListener('click', cleanup);
+
+  card.querySelector('#hydro-pdf-share-btn')?.addEventListener('click', async () => {
+    const res = await compartirConWebShareApi({ pdfFile, titulo });
+    if (res.handled) cleanup();
+  });
+
+  card.querySelector('#hydro-pdf-download-btn')?.addEventListener('click', () => {
+    try {
+      dispararDescargaEnlace(pdfDataUri, nombreArchivo);
+    } catch {
+      dispararDescargaEnlace(blobUrl, nombreArchivo);
+    }
+  });
+
+  card.querySelector('#hydro-pdf-open-btn')?.addEventListener('click', () => {
+    const opened = window.open(blobUrl, '_blank', 'noopener,noreferrer');
+    if (!opened) {
+      window.location.href = pdfDataUri;
+    }
+  });
+};
+
+const guardarYAbrirPdfMultiEntorno = async (
+  doc,
+  { nombreArchivo, titulo, totalPaginas }
+) => {
+  const entorno = detectarEntornoHibrido();
+
+  // Generar representaciones binarias limpias del PDF una sola vez
+  const arrayBuffer = doc.output('arraybuffer');
+  const pdfBlob = new Blob([arrayBuffer], { type: 'application/pdf' });
+
+  let pdfDataUri;
+  try {
+    pdfDataUri = doc.output('datauristring');
+  } catch {
+    pdfDataUri = await blobADataUrl(pdfBlob);
+  }
+  const pdfBase64 = pdfDataUri.includes(',') ? pdfDataUri.split(',')[1] : '';
+
+  let pdfFile = null;
+  if (typeof File !== 'undefined') {
+    try {
+      pdfFile = new File([pdfBlob], nombreArchivo, { type: 'application/pdf' });
+    } catch {
+      pdfFile = null;
+    }
+  }
+
+  // 1. Capacitor nativo (APK con @capacitor/filesystem + @capacitor/share)
+  if (entorno.isCapacitor) {
+    const capRes = await guardarConCapacitor({ pdfBase64, nombreArchivo, titulo });
+    if (capRes.handled) return capRes;
+  }
+
+  // 2. Cordova nativo (APK con cordova-plugin-file + fileOpener2)
+  if (entorno.isCordova) {
+    const cordRes = await guardarConCordova({ pdfBlob, nombreArchivo, titulo });
+    if (cordRes.handled) return cordRes;
+  }
+
+  // 3. Puente nativo personalizado en APK Android WebView (JavascriptInterface)
+  if (entorno.isAndroidWebView) {
+    const bridgeRes = guardarConPuenteAndroid({ pdfBase64, pdfDataUri, nombreArchivo });
+    if (bridgeRes.handled) return bridgeRes;
+  }
+
+  // 4. WebView Android puro o navegador móvil: Web Share API con archivos + respaldo interactivo
+  if (entorno.isAndroidWebView || entorno.isMobile) {
+    const shareRes = await compartirConWebShareApi({ pdfFile, titulo });
+    if (shareRes.handled) {
+      return shareRes;
+    }
+
+    // Dispara descarga estándar en Data URI (más compatible con DownloadListener de Android WebView que blob:)
+    try {
+      dispararDescargaEnlace(pdfDataUri, nombreArchivo);
+    } catch {
+      try {
+        const fallbackBlobUrl = URL.createObjectURL(pdfBlob);
+        dispararDescargaEnlace(fallbackBlobUrl, nombreArchivo);
+        setTimeout(() => URL.revokeObjectURL(fallbackBlobUrl), 15000);
+      } catch {
+        // Ignorar si WebView bloquea el click programático
+      }
+    }
+
+    // En Android WebView, muestra modal limpio con gesto táctil directo para compartir/descargar/abrir
+    if (entorno.isAndroidWebView) {
+      mostrarModalExportacionMovil({
+        pdfBlob,
+        pdfDataUri,
+        pdfFile,
+        nombreArchivo,
+        titulo,
+        totalPaginas,
+      });
+      return { ok: true, method: 'android-webview-modal', nombreArchivo };
+    }
+
+    return { ok: true, method: 'mobile-data-uri', nombreArchivo };
+  }
+
+  // 5. Navegador Web de Escritorio (PC / Mac): descarga directa instantánea vía Blob URL
+  try {
+    const blobUrl = URL.createObjectURL(pdfBlob);
+    dispararDescargaEnlace(blobUrl, nombreArchivo);
+    setTimeout(() => {
+      try {
+        URL.revokeObjectURL(blobUrl);
+      } catch {
+        // Ignorar
+      }
+    }, 15000);
+    return { ok: true, method: 'desktop-blob', nombreArchivo };
+  } catch {
+    doc.save(nombreArchivo);
+    return { ok: true, method: 'jspdf-save', nombreArchivo };
+  }
 };
 
 // Alias de compatibilidad hacia atrás por si algún módulo legado importa exportarExcel

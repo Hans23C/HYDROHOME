@@ -1,57 +1,86 @@
-import { useRef, useEffect, useState } from 'react';
-import { Droplet, ArrowUp, ArrowDown, RotateCcw } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
+import { useRef, useEffect, useId } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 
-export const AnimacionNivelCisterna = ({ initialLevel = 0.68, capacity = 5000, title = 'Cisterna Principal' }) => {
-  const { notificacionesActivas, addToast, addNotification } = useAuth();
-  const { t } = useLanguage();
-  const [manualLevel, setManualLevel] = useState({ base: initialLevel, value: null });
-  const level =
-    manualLevel.base === initialLevel && manualLevel.value !== null
-      ? manualLevel.value
-      : initialLevel;
-  const [isFilling, setIsFilling] = useState(false);
+/**
+ * Ilustración SVG 3D de gota/tanque de agua con reflejo especular y ondas internas
+ */
+const IconoCisterna3D = () => {
+  const uid = useId().replace(/:/g, '');
+
+  return (
+    <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-sky-100 to-cyan-100 dark:from-sky-500/20 dark:to-cyan-600/25 border border-sky-400/30 flex items-center justify-center shrink-0 shadow-xs">
+      <svg viewBox="0 0 40 40" className="w-8 h-8" aria-hidden="true">
+        <defs>
+          <linearGradient id={`cisternDropOuter-${uid}`} x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#7DD3FC" />
+            <stop offset="50%" stopColor="#38BDF8" />
+            <stop offset="100%" stopColor="#0284C7" />
+          </linearGradient>
+          <linearGradient id={`cisternWaveDeep-${uid}`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#0EA5E9" />
+            <stop offset="100%" stopColor="#0369A1" />
+          </linearGradient>
+          <linearGradient id={`cisternWaveTop-${uid}`} x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stopColor="#BAE6FD" />
+            <stop offset="100%" stopColor="#38BDF8" />
+          </linearGradient>
+          <clipPath id={`cisternClip-${uid}`}>
+            <path d="M20 5C20 5 9.5 16.5 9.5 24C9.5 29.8 14.2 34.5 20 34.5C25.8 34.5 30.5 29.8 30.5 24C30.5 16.5 20 5 20 5Z" />
+          </clipPath>
+        </defs>
+
+        {/* Cuerpo principal 3D de la gota */}
+        <path
+          d="M20 5C20 5 9.5 16.5 9.5 24C9.5 29.8 14.2 34.5 20 34.5C25.8 34.5 30.5 29.8 30.5 24C30.5 16.5 20 5 20 5Z"
+          fill={`url(#cisternDropOuter-${uid})`}
+        />
+
+        {/* Ondas internas con profundidad */}
+        <g clipPath={`url(#cisternClip-${uid})`}>
+          <path
+            d="M8 22.5Q14 19.8 20 22.5T32 22.5V36H8Z"
+            fill={`url(#cisternWaveTop-${uid})`}
+            fillOpacity="0.45"
+          />
+          <path
+            d="M8 25Q14 27.6 20 25T32 25V36H8Z"
+            fill={`url(#cisternWaveDeep-${uid})`}
+          />
+          <path
+            d="M8 25Q14 27.6 20 25T32 25"
+            fill="none"
+            stroke="#E0F2FE"
+            strokeWidth="1.2"
+            strokeOpacity="0.85"
+          />
+        </g>
+
+        {/* Reflejo especular 3D */}
+        <path
+          d="M14.2 19.2C13 21.8 12.9 24.7 14 27.1"
+          fill="none"
+          stroke="#FFFFFF"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeOpacity="0.88"
+        />
+        <circle cx="15.8" cy="15.6" r="1.15" fill="#FFFFFF" fillOpacity="0.85" />
+      </svg>
+    </div>
+  );
+};
+
+export const AnimacionNivelCisterna = ({
+  initialLevel = 0.68,
+  capacity = 5000,
+  title = 'Cisterna Principal',
+}) => {
+  const { isEnglish, t } = useLanguage();
+  const level = Math.max(0.0, Math.min(1.0, Number(initialLevel) || 0));
 
   const canvasRef = useRef(null);
   const animFrameRef = useRef(null);
-  const fillingTimeoutRef = useRef(null);
   const phaseRef = useRef({ wave: 0, bubble: 0 });
-
-  useEffect(() => {
-    return () => {
-      if (fillingTimeoutRef.current) clearTimeout(fillingTimeoutRef.current);
-    };
-  }, []);
-
-  const animateToLevel = (newVal) => {
-    const clamped = Math.max(0.1, Math.min(1.0, newVal));
-    setIsFilling(clamped > level);
-    setManualLevel({ base: initialLevel, value: clamped });
-
-    if (fillingTimeoutRef.current) clearTimeout(fillingTimeoutRef.current);
-    if (clamped > level) {
-      fillingTimeoutRef.current = setTimeout(() => setIsFilling(false), 2000);
-    }
-
-    // Alerta de nivel crítico controlada por el interruptor real de Notificaciones Push
-    if (clamped <= 0.25 && clamped < level && notificacionesActivas) {
-      const percent = Math.round(clamped * 100);
-      addToast?.({
-        title: t('notif.lowLevelTitle'),
-        message: t('notif.lowLevelMessage', { percent }),
-        variant: 'warning',
-        duration: 4500,
-        isAlert: true,
-      });
-      addNotification?.({
-        title: t('notif.lowLevelTitle'),
-        message: t('notif.lowLevelMessage', { percent }),
-        category: 'nivel',
-        type: 'warning',
-      });
-    }
-  };
 
   const getStatusInfo = (val) => {
     if (val >= 0.70) return { text: t('cistern.optimal'), color: '#10B981' };
@@ -164,7 +193,7 @@ export const AnimacionNivelCisterna = ({ initialLevel = 0.68, capacity = 5000, t
         }
       }
 
-      if (isFilling || level < 0.25) {
+      if (level < 0.25 && level > 0) {
         const streamX = paddingX + tankWidth * 0.5 - 5;
         const streamGrad = ctx.createLinearGradient(0, 0, 0, waterSurfaceY);
         streamGrad.addColorStop(0, 'rgba(56, 189, 248, 0.9)');
@@ -178,7 +207,9 @@ export const AnimacionNivelCisterna = ({ initialLevel = 0.68, capacity = 5000, t
       ctx.beginPath();
       ctx.roundRect(paddingX, paddingY, tankWidth, tankHeight, radius);
       ctx.lineWidth = 2;
-      ctx.strokeStyle = document.documentElement.classList.contains('dark') ? 'rgba(56, 189, 248, 0.45)' : 'rgba(8, 127, 173, 0.35)';
+      ctx.strokeStyle = document.documentElement.classList.contains('dark')
+        ? 'rgba(56, 189, 248, 0.45)'
+        : 'rgba(8, 127, 173, 0.35)';
       ctx.stroke();
 
       const capWidth = 42;
@@ -197,16 +228,14 @@ export const AnimacionNivelCisterna = ({ initialLevel = 0.68, capacity = 5000, t
       if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
       resizeObserver.disconnect();
     };
-  }, [level, isFilling]);
+  }, [level]);
 
   return (
-    <div className="liquid-glass p-6 sm:p-7 overflow-hidden space-y-4">
+    <div className="liquid-glass p-5 sm:p-6 overflow-hidden space-y-4">
       {/* Cabecera amplia */}
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-3.5 min-w-0">
-          <div className="w-11 h-11 rounded-xl flex items-center justify-center bg-sky-500/15 border border-sky-400/30 text-sky-500 shrink-0">
-            <Droplet className="w-5 h-5" />
-          </div>
+          <IconoCisterna3D />
           <div className="min-w-0">
             <h3 className="font-bold text-base sm:text-lg text-slate-900 dark:text-white truncate">
               {title}
@@ -217,7 +246,7 @@ export const AnimacionNivelCisterna = ({ initialLevel = 0.68, capacity = 5000, t
           </div>
         </div>
 
-        <span className="font-mono text-3xl sm:text-4xl font-extrabold text-sky-500 dark:text-sky-400 shrink-0">
+        <span className="font-mono text-3xl sm:text-4xl font-extrabold text-sky-500 dark:text-sky-400 shrink-0 tabular-nums">
           {Math.round(level * 100)}%
         </span>
       </div>
@@ -232,31 +261,17 @@ export const AnimacionNivelCisterna = ({ initialLevel = 0.68, capacity = 5000, t
         />
       </div>
 
-      {/* Controles rápidos de prueba espaciados */}
-      <div className="pt-3 border-t border-slate-200 dark:border-sky-400/15 flex flex-wrap items-center justify-between gap-3">
-        <span className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 font-semibold">
-          {t('cistern.simulate')}
+      {/* Línea informativa discreta de telemetría real (sin botones de simulación) */}
+      <div className="pt-2.5 border-t border-slate-200/80 dark:border-sky-400/15 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+        <span className="inline-flex items-center gap-1.5 font-medium">
+          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+          <span>
+            {isEnglish ? 'Live ESP32 sensor reading' : 'Lectura en tiempo real · ESP32'}
+          </span>
         </span>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => animateToLevel(level + 0.15)}
-            className="px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1.5 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500/25 transition cursor-pointer"
-          >
-            <ArrowUp className="w-4 h-4" /> {t('cistern.fill')}
-          </button>
-          <button
-            onClick={() => animateToLevel(level - 0.15)}
-            className="px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1.5 bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 hover:bg-amber-500/25 transition cursor-pointer"
-          >
-            <ArrowDown className="w-4 h-4" /> {t('cistern.drain')}
-          </button>
-          <button
-            onClick={() => animateToLevel(0.68)}
-            className="px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-1.5 bg-sky-500/15 text-sky-600 dark:text-sky-400 border border-sky-500/30 hover:bg-sky-500/25 transition cursor-pointer"
-          >
-            <RotateCcw className="w-3.5 h-3.5" /> 68%
-          </button>
-        </div>
+        <span className="font-mono text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+          ESP32-NIV-01
+        </span>
       </div>
     </div>
   );

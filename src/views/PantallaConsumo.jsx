@@ -212,21 +212,43 @@ export const PantallaConsumo = () => {
     return cardsByPeriod[selectedPeriod] || cardsByPeriod.day;
   }, [selectedPeriod, selectedDate, selectedDayConsumption, sys.address, isEnglish, t]);
 
+  const activePeriodLabel = useMemo(() => {
+    const labels = isEnglish
+      ? { day: 'View: Day', week: 'View: Week', month: 'View: Month' }
+      : { day: 'Vista: Día', week: 'Vista: Semana', month: 'Vista: Mes' };
+    return labels[selectedPeriod] || labels.day;
+  }, [selectedPeriod, isEnglish]);
+
   return (
     <div className="flex-1 flex flex-col bg-white dark:bg-[#0B1726] rounded-t-[36px] p-5 sm:p-7 pb-24 shadow-xl text-slate-800 dark:text-slate-100">
       {/* 1. Selector Superior (Día / Semana / Mes) + Calendario Dinámico */}
       <div className="pt-2 pb-5 border-b border-slate-100 dark:border-slate-800">
-        <div className="w-full px-3.5 py-2.5 rounded-xl bg-cyan-500/10 dark:bg-cyan-500/15 border border-cyan-500/30 flex items-center gap-2.5 mb-3.5 shadow-sm">
-          <div className="w-7 h-7 rounded-lg bg-cyan-500/20 flex items-center justify-center shrink-0">
-            <CalendarRange className="w-4 h-4 text-cyan-600 dark:text-cyan-300" />
-          </div>
-          <div className="min-w-0">
-            <p className="text-xs sm:text-sm font-bold text-slate-800 dark:text-white leading-tight">
-              {t('consumption.periodTitle')}
-            </p>
-            <p className="text-[11px] sm:text-xs font-medium text-cyan-700 dark:text-cyan-300 leading-tight mt-0.5">
-              {t('consumption.periodSubtitle')}
-            </p>
+        <div className="w-full rounded-2xl p-4 mb-4 relative overflow-hidden bg-gradient-to-r from-sky-50 via-cyan-50 to-blue-50 dark:from-blue-600/25 dark:via-cyan-500/20 dark:to-indigo-600/25 border border-cyan-400/45 dark:border-cyan-400/40 shadow-lg shadow-cyan-500/10">
+          {/* Destello decorativo sutil en la esquina superior derecha */}
+          <div
+            aria-hidden="true"
+            className="absolute -right-6 -top-6 w-24 h-24 rounded-full bg-cyan-400/15 blur-xl pointer-events-none"
+          />
+
+          <div className="relative z-10 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0 flex-1">
+              <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-cyan-400 to-blue-600 text-white shadow-md shadow-cyan-500/30 flex items-center justify-center shrink-0">
+                <CalendarRange className="w-5 h-5" strokeWidth={2.2} />
+              </div>
+
+              <div className="min-w-0 flex-1">
+                <p className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white tracking-tight leading-tight">
+                  {t('consumption.periodTitle')}
+                </p>
+                <p className="text-xs text-slate-600 dark:text-cyan-100/85 mt-0.5 leading-snug">
+                  {t('consumption.periodSubtitle')}
+                </p>
+              </div>
+            </div>
+
+            <span className="px-3 py-1 rounded-full bg-cyan-400/20 border border-cyan-400/40 text-cyan-700 dark:text-cyan-300 text-[11px] font-extrabold uppercase tracking-wider shrink-0">
+              {activePeriodLabel}
+            </span>
           </div>
         </div>
 

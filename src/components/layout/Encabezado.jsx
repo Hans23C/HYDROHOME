@@ -18,7 +18,7 @@ export const Encabezado = ({
 
   return (
     <header
-      className={`shrink-0 relative left-0 right-0 z-10 w-full m-0 bg-[linear-gradient(135deg,#0B192C_0%,#1E3A8A_100%)] dark:bg-[radial-gradient(circle,#000000_0%,#505DD0_100%)] text-white px-5 sm:px-6 pt-5 pb-9 flex items-center justify-between min-h-[104px] select-none transition-colors ${className}`}
+      className={`shrink-0 relative left-0 right-0 z-10 w-full m-0 bg-[linear-gradient(135deg,#0B192C_0%,#1E3A8A_100%)] dark:bg-[radial-gradient(circle,#000000_0%,#505DD0_100%)] text-white pl-[max(env(safe-area-inset-left),20px)] pr-[max(env(safe-area-inset-right),20px)] sm:px-6 pt-[max(env(safe-area-inset-top),12px)] pb-9 flex items-center justify-between min-h-[calc(env(safe-area-inset-top,0px)+92px)] select-none transition-colors ${className}`}
     >
       {/* Botón Izquierdo: Back Arrow o Avatar de Usuario */}
       <div className="flex items-center">

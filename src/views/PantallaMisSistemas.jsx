@@ -6,6 +6,7 @@ import {
   Activity,
   Wifi,
   Radio,
+  Home,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
@@ -391,8 +392,46 @@ export const PantallaMisSistemas = ({
   };
 
   return (
-    <div className="flex-1 flex flex-col bg-white dark:bg-[#0B1726] rounded-t-[36px] p-5 sm:p-7 pb-24 shadow-xl">
-      {/* 1. SECCIÓN SISTEMAS Y VIVIENDAS */}
+    <div className="flex-1 flex flex-col bg-white dark:bg-[#0B1726] rounded-t-[36px] p-5 sm:p-7 pb-[calc(env(safe-area-inset-bottom,0px)+104px)] shadow-xl">
+      {/* ============================================================== */}
+      {/* 1. ACCESO RÁPIDO COMPACTO: ENLAZAR NUEVA VIVIENDA              */}
+      {/* ============================================================== */}
+      <div className="mb-6">
+        <div className="rounded-2xl p-4 bg-gradient-to-r from-sky-50 via-cyan-50 to-indigo-50 dark:from-blue-600/25 dark:via-cyan-500/20 dark:to-indigo-600/25 border border-cyan-400/45 dark:border-cyan-400/35 flex items-center justify-between gap-3 shadow-md shadow-cyan-500/10 relative overflow-hidden">
+          <div
+            aria-hidden="true"
+            className="absolute -right-6 -top-6 w-20 h-20 rounded-full bg-cyan-400/15 blur-xl pointer-events-none"
+          />
+
+          <div className="relative z-10 flex items-center gap-3 min-w-0 flex-1">
+            <div className="w-11 h-11 rounded-xl bg-cyan-500/20 border border-cyan-400/30 text-cyan-600 dark:text-cyan-400 flex items-center justify-center shrink-0">
+              <Home className="w-5 h-5" strokeWidth={2.2} />
+            </div>
+
+            <div className="min-w-0 flex-1">
+              <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white leading-tight">
+                {t('systems.linkNewHome')}
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-cyan-100/80 font-medium mt-0.5 leading-snug">
+                {isEnglish ? 'Set up a new ESP32 module' : 'Configura un nuevo módulo ESP32'}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setIsNewSystemSheetOpen(true)}
+            className="relative z-10 px-3.5 py-2 rounded-xl bg-white dark:bg-cyan-400 text-[#0E3358] dark:text-slate-950 font-extrabold text-xs shadow-sm hover:bg-cyan-50 dark:hover:bg-cyan-300 active:scale-95 transition cursor-pointer inline-flex items-center gap-1.5 shrink-0 border border-cyan-200 dark:border-transparent"
+          >
+            <Plus className="w-3.5 h-3.5 stroke-[3]" />
+            <span>{isEnglish ? 'Add' : 'Agregar'}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* ============================================================== */}
+      {/* 2. SECCIÓN SISTEMAS Y VIVIENDAS AGREGADAS                      */}
+      {/* ============================================================== */}
       <div>
         <div className="flex items-center justify-between pb-3">
           <h3 className="font-black text-sm sm:text-base text-slate-900 dark:text-white">
@@ -505,7 +544,9 @@ export const PantallaMisSistemas = ({
         </div>
       </div>
 
-      {/* 2. GRÁFICA EN TIEMPO REAL DE ESTABILIDAD DE CONEXIÓN ESP32 */}
+      {/* ============================================================== */}
+      {/* 3. GRÁFICA EN TIEMPO REAL DE ESTABILIDAD DE CONEXIÓN ESP32     */}
+      {/* ============================================================== */}
       <GraficaEstabilidadEsp32
         key={activeSystem?.id || 'default'}
         systemName={activeSystem?.name}
@@ -515,44 +556,6 @@ export const PantallaMisSistemas = ({
         wifiRssi={esp32Data?.wifiRssi ?? null}
         isEnglish={isEnglish}
       />
-
-      {/* 3. SECCIÓN ENLAZAR NUEVO SISTEMA IoT */}
-      <div className="mt-8">
-        <h3 className="font-black text-sm sm:text-base text-slate-900 dark:text-white pb-3">
-          {t('systems.iotTitle')}
-        </h3>
-
-        <div className="p-6 rounded-3xl bg-gradient-to-br from-[#0A1F35] via-[#0E3358] to-[#0284C7] border border-cyan-400/20 text-white flex flex-col sm:flex-row items-center justify-between gap-5 shadow-xl shadow-cyan-950/30 relative overflow-hidden">
-          <div className="z-10 text-center sm:text-left max-w-md">
-            <span className="text-[10px] font-extrabold px-3 py-1 rounded-full bg-cyan-400/20 text-cyan-200 border border-cyan-300/25 backdrop-blur-md uppercase tracking-wider">
-              {t('systems.quickPair')}
-            </span>
-            <h4 className="text-2xl sm:text-3xl font-black mt-2.5 leading-tight">
-              {t('systems.linkNewHome')}
-            </h4>
-            <p className="text-xs sm:text-sm text-cyan-100/85 font-medium mt-1.5 leading-relaxed">
-              {t('systems.linkDesc')}
-            </p>
-
-            <button
-              type="button"
-              onClick={() => setIsNewSystemSheetOpen(true)}
-              className="mt-5 px-6 py-2.5 rounded-2xl bg-white text-[#0E3358] font-black text-xs sm:text-sm shadow-md hover:bg-cyan-50 active:scale-95 transition cursor-pointer inline-flex items-center gap-2"
-            >
-              <Plus className="w-4 h-4 stroke-[3] text-cyan-600" />
-              <span>{t('systems.linkNewHome')}</span>
-            </button>
-          </div>
-
-          <div className="w-28 h-28 sm:w-36 sm:h-36 rounded-3xl bg-white/10 border border-white/15 backdrop-blur-xs flex items-center justify-center p-3 shrink-0">
-            <img
-              src="/assets/images/Viviendas.png"
-              alt="Viviendas"
-              className="w-20 h-20 sm:w-24 sm:h-24 object-contain drop-shadow-md"
-            />
-          </div>
-        </div>
-      </div>
 
       {/* Bottom Sheet / Modal Inicial: Nuevo Sistema */}
       {isNewSystemSheetOpen && (

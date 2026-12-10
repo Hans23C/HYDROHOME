@@ -1,31 +1,32 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
+import { motion } from 'motion/react';
 import { CheckCircle2, AlertTriangle, AlertCircle, Info, X } from 'lucide-react';
 import { NordVisuallyHidden } from './NordVisuallyHidden';
 
 const VARIANT_CONFIGS = {
   info: {
     icon: Info,
-    bg: 'bg-white dark:bg-[#0F2234] border-sky-300 dark:border-cyan-500/45 text-slate-900 dark:text-cyan-100',
-    iconColor: 'text-sky-600 dark:text-cyan-400',
-    barColor: 'bg-sky-500 dark:bg-cyan-400',
+    border: 'border-cyan-500/35',
+    iconBg: 'bg-cyan-500/15 text-cyan-400',
+    barColor: 'bg-cyan-400',
   },
   success: {
     icon: CheckCircle2,
-    bg: 'bg-white dark:bg-[#0F2234] border-emerald-300 dark:border-emerald-500/45 text-slate-900 dark:text-emerald-100',
-    iconColor: 'text-emerald-600 dark:text-emerald-400',
-    barColor: 'bg-emerald-500',
+    border: 'border-emerald-500/35',
+    iconBg: 'bg-emerald-500/15 text-emerald-400',
+    barColor: 'bg-emerald-400',
   },
   warning: {
     icon: AlertTriangle,
-    bg: 'bg-white dark:bg-[#0F2234] border-amber-300 dark:border-amber-500/45 text-slate-900 dark:text-amber-100',
-    iconColor: 'text-amber-600 dark:text-amber-400',
-    barColor: 'bg-amber-500',
+    border: 'border-amber-500/40',
+    iconBg: 'bg-amber-500/15 text-amber-400',
+    barColor: 'bg-amber-400',
   },
   danger: {
     icon: AlertCircle,
-    bg: 'bg-white dark:bg-[#0F2234] border-rose-300 dark:border-rose-500/45 text-slate-900 dark:text-rose-100',
-    iconColor: 'text-rose-600 dark:text-rose-400',
-    barColor: 'bg-rose-500',
+    border: 'border-rose-500/40',
+    iconBg: 'bg-rose-500/15 text-rose-400',
+    barColor: 'bg-rose-400',
   },
 };
 
@@ -36,67 +37,99 @@ export const NordToast = ({
   variant = 'info',
   actionText,
   onAction,
-  duration = 5000,
+  duration = 3200,
   onDismiss,
 }) => {
   const cfg = VARIANT_CONFIGS[variant] || VARIANT_CONFIGS.info;
   const Icon = cfg.icon;
-  const effectiveDuration = duration || 5000;
+  const effectiveDuration =
+    typeof duration === 'number' && duration > 0 ? duration : 3200;
+
+  const onDismissRef = useRef(onDismiss);
+  useEffect(() => {
+    onDismissRef.current = onDismiss;
+  }, [onDismiss]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      onDismiss?.(id);
+      onDismissRef.current?.(id);
     }, effectiveDuration);
     return () => clearTimeout(timer);
-  }, [id, effectiveDuration, onDismiss]);
+  }, [id, effectiveDuration]);
+
+  const handleDragEnd = (_, info) => {
+    const swipedUp = info.offset.y < -22 || info.velocity.y < -180;
+    const swipedSide = Math.abs(info.offset.x) > 55 || Math.abs(info.velocity.x) > 260;
+    if (swipedUp || swipedSide) {
+      onDismissRef.current?.(id);
+    }
+  };
 
   return (
-    <div
+    <motion.div
+      layout
+      drag
+      dragConstraints={{ top: -60, bottom: 0, left: -120, right: 120 }}
+      dragElastic={0.25}
+      dragSnapToOrigin
+      onDragEnd={handleDragEnd}
+      initial={{ opacity: 0, y: -14, scale: 0.96 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      exit={{ opacity: 0, y: -14, scale: 0.95 }}
+      transition={{ duration: 0.22, ease: 'easeOut' }}
       role="status"
       aria-live="polite"
-      className={`relative flex items-start gap-3 p-4 rounded-2xl border-2 shadow-2xl backdrop-blur-lg transition-all duration-300 animate-fadeIn ${cfg.bg}`}
-      style={{ minWidth: '295px', maxWidth: '410px' }}
+      className={`pointer-events-auto relative w-full overflow-hidden px-3.5 py-2.5 rounded-2xl backdrop-blur-md bg-slate-900/90 dark:bg-slate-800/95 border ${cfg.border} shadow-lg flex items-center justify-between gap-2.5 text-white select-none touch-pan-y cursor-grab active:cursor-grabbing`}
     >
-      <div className="shrink-0 mt-0.5 p-1.5 rounded-xl bg-slate-100 dark:bg-slate-800/80">
-        <Icon className={`w-5 h-5 ${cfg.iconColor}`} />
+      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+        <div
+          className={`shrink-0 w-7 h-7 rounded-xl flex items-center justify-center ${cfg.iconBg}`}
+        >
+          <Icon className="w-4 h-4" />
+        </div>
+
+        <div className="min-w-0 flex-1">
+          {title && (
+            <p className="font-bold text-xs sm:text-[13px] text-white truncate leading-tight">
+              {title}
+            </p>
+          )}
+          {message && (
+            <p className="text-[11px] sm:text-xs text-slate-300 truncate leading-snug mt-0.5">
+              {message}
+            </p>
+          )}
+        </div>
       </div>
 
-      <div className="flex-1 min-w-0">
-        {title && (
-          <p className="font-extrabold text-sm text-slate-900 dark:text-white truncate">
-            {title}
-          </p>
-        )}
-        {message && (
-          <p className="text-slate-700 dark:text-slate-200 mt-1 line-clamp-2 text-xs leading-relaxed font-medium">
-            {message}
-          </p>
-        )}
+      <div className="flex items-center gap-1.5 shrink-0">
         {actionText && onAction && (
           <button
+            type="button"
             onClick={() => onAction(id)}
-            className="mt-2 text-xs font-extrabold uppercase tracking-wider text-sky-600 dark:text-cyan-400 hover:underline cursor-pointer"
+            className="px-2 py-1 rounded-lg bg-cyan-500/20 text-[10px] font-extrabold uppercase tracking-wider text-cyan-300 hover:bg-cyan-500/30 transition cursor-pointer"
           >
             {actionText}
           </button>
         )}
+
+        <button
+          type="button"
+          onClick={() => onDismiss?.(id)}
+          className="shrink-0 w-6 h-6 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+          title="Cerrar notificación"
+        >
+          <X className="w-3.5 h-3.5" />
+          <NordVisuallyHidden>Cerrar</NordVisuallyHidden>
+        </button>
       </div>
 
-      <button
-        onClick={() => onDismiss?.(id)}
-        className="shrink-0 p-1.5 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-white transition-colors cursor-pointer"
-        title="Cerrar notificación"
-      >
-        <X className="w-4 h-4" />
-        <NordVisuallyHidden>Cerrar</NordVisuallyHidden>
-      </button>
-
-      {/* Barra de progreso inferior sincronizada a 5 segundos */}
+      {/* Barra de progreso discreta sincronizada al autocierre (3.2s) */}
       <div
-        className={`absolute bottom-0 left-0 right-0 h-1.5 ${cfg.barColor} rounded-b-2xl opacity-85`}
+        className={`absolute bottom-0 left-0 h-[2px] ${cfg.barColor} opacity-80`}
         style={{ animation: `shrinkWidth ${effectiveDuration}ms linear forwards` }}
       />
-    </div>
+    </motion.div>
   );
 };
 
