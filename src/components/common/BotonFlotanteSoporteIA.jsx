@@ -5,8 +5,12 @@ import {
   Fit,
   Alignment,
   StateMachineInputType,
+  RuntimeLoader,
 } from '@rive-app/react-canvas';
 import { AppleEmojiText } from './AppleEmoji';
+
+// Cargar Rive WASM localmente desde el APK para funcionar 100% offline y sin errores de red
+RuntimeLoader.setWasmUrl('/assets/Animaciones/rive.wasm');
 
 const FRASES_AYUDA_APP_MX = [
   '¿No sabes cómo vincular tu sensor ESP32? ¡Tócame y te explico! 📡',

@@ -1,7 +1,5 @@
 // Servicio local de telemetría residencial y exportación ejecutiva a PDF (.pdf) con jsPDF + jspdf-autotable
 // Genera el reporte oficial multipágina con logotipo, ficha de vivienda, KPIs, gráficas HiDPI y tablas Día/Semana/Mes
-import { jsPDF } from 'jspdf';
-import autoTable from 'jspdf-autotable';
 import { Capacitor } from '@capacitor/core';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
@@ -74,7 +72,13 @@ export const registrarLectura = (lectura) => {
     estado: lectura.estado || 'Óptimo',
   };
   lecturas.push(nuevaLectura);
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(lecturas));
+  try {
+    // Limitar historial local a las últimas 500 lecturas para evitar saturar memoria/localStorage en Android
+    const acotadas = lecturas.length > 500 ? lecturas.slice(-500) : lecturas;
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(acotadas));
+  } catch {
+    // Ignorar error de cuota de almacenamiento
+  }
   return nuevaLectura;
 };
 
@@ -850,6 +854,12 @@ export const exportarBitacoraPdf = async () => {
   } catch {
     logoInfo = null;
   }
+
+  // Carga diferida de jsPDF + jspdf-autotable solo al exportar (reduce ~600 KB del arranque móvil)
+  const [{ jsPDF }, { default: autoTable }] = await Promise.all([
+    import('jspdf'),
+    import('jspdf-autotable'),
+  ]);
 
   // Crear documento Carta Vertical (215.9 x 279.4 mm)
   const doc = new jsPDF({

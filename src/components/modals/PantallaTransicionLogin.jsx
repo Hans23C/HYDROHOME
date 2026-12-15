@@ -74,8 +74,12 @@ export const PantallaTransicionLogin = ({ onComplete }) => {
       aria-label="Iniciando HYDROHOME"
       className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-slate-950 px-6 select-none overflow-hidden"
     >
-      {/* Resplandor sutil acorde a HYDROHOME */}
-      <div className="absolute w-72 h-72 rounded-full bg-cyan-500/15 blur-[110px] pointer-events-none" />
+      {/* Resplandor sutil acorde a HYDROHOME (sin blur GPU costoso en Android) */}
+      <div
+        aria-hidden="true"
+        className="absolute w-80 h-80 rounded-full pointer-events-none"
+        style={{ background: 'radial-gradient(circle, rgba(6,182,212,0.22) 0%, rgba(6,182,212,0) 70%)' }}
+      />
 
       {/* Reproductor Lottie de /assets/Animaciones/login_loading.json */}
       <div

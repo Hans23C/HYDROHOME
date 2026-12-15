@@ -1,28 +1,75 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LanguageProvider, useLanguage } from './context/LanguageContext';
 import { PantallaIniciarSesion } from './views/PantallaIniciarSesion';
-import { PantallaActivacionCuenta } from './views/PantallaActivacionCuenta';
-import { PantallaTransicionLogin } from './components/modals/PantallaTransicionLogin';
-import { PanelInicio } from './views/PanelInicio';
-import { PantallaConsumo } from './views/PantallaConsumo';
-import { PantallaMisSistemas } from './views/PantallaMisSistemas';
-import { PantallaAutonomiaAgua } from './views/PantallaAutonomiaAgua';
-import { PantallaPerfil } from './views/PantallaPerfil';
-import { ChatAyudaInteligente } from './views/ChatAyudaInteligente';
-import { PantallaContactarServicios } from './views/PantallaContactarServicios';
-import { PantallaEditarAvatar } from './views/PantallaEditarAvatar';
-import { PantallaAgregarSistemaOContrasena } from './views/PantallaAgregarSistemaOContrasena';
-import { PantallaNuevoSistemaFlujo } from './views/PantallaNuevoSistemaFlujo';
-import { PantallaNotificaciones } from './views/PantallaNotificaciones';
 import { Encabezado } from './components/layout/Encabezado';
 import { BarraNavegacion } from './components/layout/BarraNavegacion';
-import { ModalSelectorAvatar } from './components/modals/ModalSelectorAvatar';
 import { DialogoCerrarSesion } from './components/modals/DialogoCerrarSesion';
 import { NordToastGroup } from './components/nord/NordToastGroup';
 import { Monitor } from 'lucide-react';
-import { BotonFlotanteSoporteIA } from './components/common/BotonFlotanteSoporteIA';
+
+// Vistas y módulos pesados cargados bajo demanda para arranque instantáneo y menor uso de RAM en Android
+const lazyNamed = (loader, exportName) =>
+  lazy(() => loader().then((m) => ({ default: m[exportName] })));
+
+const PantallaActivacionCuenta = lazyNamed(
+  () => import('./views/PantallaActivacionCuenta'),
+  'PantallaActivacionCuenta'
+);
+const PantallaTransicionLogin = lazyNamed(
+  () => import('./components/modals/PantallaTransicionLogin'),
+  'PantallaTransicionLogin'
+);
+const PanelInicio = lazyNamed(() => import('./views/PanelInicio'), 'PanelInicio');
+const PantallaConsumo = lazyNamed(() => import('./views/PantallaConsumo'), 'PantallaConsumo');
+const PantallaMisSistemas = lazyNamed(
+  () => import('./views/PantallaMisSistemas'),
+  'PantallaMisSistemas'
+);
+const PantallaAutonomiaAgua = lazyNamed(
+  () => import('./views/PantallaAutonomiaAgua'),
+  'PantallaAutonomiaAgua'
+);
+const PantallaPerfil = lazyNamed(() => import('./views/PantallaPerfil'), 'PantallaPerfil');
+const ChatAyudaInteligente = lazyNamed(
+  () => import('./views/ChatAyudaInteligente'),
+  'ChatAyudaInteligente'
+);
+const PantallaContactarServicios = lazyNamed(
+  () => import('./views/PantallaContactarServicios'),
+  'PantallaContactarServicios'
+);
+const PantallaEditarAvatar = lazyNamed(
+  () => import('./views/PantallaEditarAvatar'),
+  'PantallaEditarAvatar'
+);
+const PantallaAgregarSistemaOContrasena = lazyNamed(
+  () => import('./views/PantallaAgregarSistemaOContrasena'),
+  'PantallaAgregarSistemaOContrasena'
+);
+const PantallaNuevoSistemaFlujo = lazyNamed(
+  () => import('./views/PantallaNuevoSistemaFlujo'),
+  'PantallaNuevoSistemaFlujo'
+);
+const PantallaNotificaciones = lazyNamed(
+  () => import('./views/PantallaNotificaciones'),
+  'PantallaNotificaciones'
+);
+const ModalSelectorAvatar = lazyNamed(
+  () => import('./components/modals/ModalSelectorAvatar'),
+  'ModalSelectorAvatar'
+);
+const BotonFlotanteSoporteIA = lazyNamed(
+  () => import('./components/common/BotonFlotanteSoporteIA'),
+  'BotonFlotanteSoporteIA'
+);
+
+const ViewLoadingFallback = () => (
+  <div className="flex-1 w-full min-h-[260px] flex items-center justify-center">
+    <div className="w-7 h-7 rounded-full border-2 border-cyan-500/30 border-t-cyan-400 animate-spin" />
+  </div>
+);
 
 const AppContent = () => {
   const {
@@ -97,17 +144,19 @@ const AppContent = () => {
   // 2. Pantalla de transición post-login con la animación /assets/Animaciones/login_loading.json
   if (isAuthenticated && mostrandoAnimacionLogin) {
     return (
-      <AnimatePresence mode="wait">
-        <PantallaTransicionLogin
-          key="post-login-loading"
-          onComplete={() => {
-            setActiveTab(0);
-            setSubView(null);
-            setBotStage('home');
-            finalizarAnimacionLogin();
-          }}
-        />
-      </AnimatePresence>
+      <Suspense fallback={<div className="min-h-[100dvh] h-[100dvh] w-full bg-slate-950" />}>
+        <AnimatePresence mode="wait">
+          <PantallaTransicionLogin
+            key="post-login-loading"
+            onComplete={() => {
+              setActiveTab(0);
+              setSubView(null);
+              setBotStage('home');
+              finalizarAnimacionLogin();
+            }}
+          />
+        </AnimatePresence>
+      </Suspense>
     );
   }
 
@@ -167,7 +216,9 @@ const AppContent = () => {
           {/* Marco Principal bloqueado exclusivamente en Activación de Cuenta */}
           <div className="w-full sm:max-w-[480px] mx-auto relative flex-1 min-h-0 sm:flex-none sm:h-[min(880px,92dvh)] overflow-x-hidden overflow-y-hidden flex flex-col bg-slate-50 dark:bg-[#0B1726] sm:rounded-[44px] sm:border-[8px] sm:border-[#2A2E33] shadow-[0_25px_70px_rgba(0,0,0,0.85)]">
             <NordToastGroup insideFrame={true} />
-            <PantallaActivacionCuenta onOpenLogout={() => setIsLogoutOpen(true)} />
+            <Suspense fallback={<ViewLoadingFallback />}>
+              <PantallaActivacionCuenta onOpenLogout={() => setIsLogoutOpen(true)} />
+            </Suspense>
           </div>
         </div>
       </div>
@@ -359,10 +410,12 @@ const AppContent = () => {
     <div className="min-h-[100dvh] h-[100dvh] w-full overflow-x-hidden overflow-y-hidden flex flex-col font-sans bg-[#141618] text-slate-800 dark:text-slate-100 relative selection:bg-cyan-500 selection:text-white">
       {/* Selector de Avatar DiceBear */}
       {isAvatarSelectorOpen && (
-        <ModalSelectorAvatar
-          isOpen={isAvatarSelectorOpen}
-          onClose={() => setIsAvatarSelectorOpen(false)}
-        />
+        <Suspense fallback={null}>
+          <ModalSelectorAvatar
+            isOpen={isAvatarSelectorOpen}
+            onClose={() => setIsAvatarSelectorOpen(false)}
+          />
+        </Suspense>
       )}
 
       {/* Diálogo de Confirmación de Cierre de Sesión */}
@@ -439,19 +492,25 @@ const AppContent = () => {
                     : 'min-h-full w-full min-w-0 flex flex-col'
                 }
               >
-                {renderCurrentContent()}
+                {
+                  <Suspense fallback={<ViewLoadingFallback />}>
+                    {renderCurrentContent()}
+                  </Suspense>
+                }
               </motion.div>
             </AnimatePresence>
           </main>
 
           {/* Botón Flotante (FAB) Rive de Soporte IA en Inicio (Etapa 1: 'home') */}
           {activeTab === 0 && !isSubViewActive && botStage === 'home' && (
-            <BotonFlotanteSoporteIA
-              activeTab={activeTab}
-              subView={subView}
-              botStage={botStage}
-              onClick={handleOpenSupportBot}
-            />
+            <Suspense fallback={null}>
+              <BotonFlotanteSoporteIA
+                activeTab={activeTab}
+                subView={subView}
+                botStage={botStage}
+                onClick={handleOpenSupportBot}
+              />
+            </Suspense>
           )}
 
           {/* Barra de Navegación con Notch Elevado */}

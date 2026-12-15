@@ -303,9 +303,13 @@ export const AuthProvider = ({ children }) => {
     return DEFAULT_PRECONFIGURED_ACCOUNTS;
   });
 
-  // Guardar cuentas actualizadas en localStorage
+  // Guardar cuentas actualizadas en localStorage de forma segura
   useEffect(() => {
-    localStorage.setItem('hydro_registered_accounts', JSON.stringify(registeredAccounts));
+    try {
+      localStorage.setItem('hydro_registered_accounts', JSON.stringify(registeredAccounts));
+    } catch {
+      // Ignorar si el almacenamiento del dispositivo está lleno o restringido
+    }
   }, [registeredAccounts]);
 
   // 2. Guardián estricto de autenticación: SIEMPRE inicia en false hasta verificar hydrohome_session
@@ -494,7 +498,11 @@ export const AuthProvider = ({ children }) => {
 
   // 4. Modo Oscuro / Claro
   const [themeMode, setThemeMode] = useState(() => {
-    return localStorage.getItem('hydro_theme_mode') || 'dark';
+    try {
+      return localStorage.getItem('hydro_theme_mode') || 'dark';
+    } catch {
+      return 'dark';
+    }
   });
 
   useEffect(() => {
@@ -505,7 +513,11 @@ export const AuthProvider = ({ children }) => {
       document.documentElement.classList.add('light');
       document.documentElement.classList.remove('dark');
     }
-    localStorage.setItem('hydro_theme_mode', themeMode);
+    try {
+      localStorage.setItem('hydro_theme_mode', themeMode);
+    } catch {
+      // Ignorar error de almacenamiento
+    }
   }, [themeMode]);
 
   const toggleTheme = () => {
@@ -514,13 +526,21 @@ export const AuthProvider = ({ children }) => {
 
   // 5. Modo de visualización: 'desktop' o 'mobile-frame'
   const [viewMode, setViewMode] = useState(() => {
-    return localStorage.getItem('hydro_view_mode') || 'desktop';
+    try {
+      return localStorage.getItem('hydro_view_mode') || 'desktop';
+    } catch {
+      return 'desktop';
+    }
   });
 
   const toggleViewMode = () => {
     setViewMode((prev) => {
       const next = prev === 'desktop' ? 'mobile-frame' : 'desktop';
-      localStorage.setItem('hydro_view_mode', next);
+      try {
+        localStorage.setItem('hydro_view_mode', next);
+      } catch {
+        // Ignorar error de almacenamiento
+      }
       return next;
     });
   };
@@ -547,7 +567,11 @@ export const AuthProvider = ({ children }) => {
   });
 
   const [syncInterval, setSyncInterval] = useState(() => {
-    return localStorage.getItem('hydro_sync_interval') || '30 seg';
+    try {
+      return localStorage.getItem('hydro_sync_interval') || '30 seg';
+    } catch {
+      return '30 seg';
+    }
   });
 
   // 6. MOTOR DE NOTIFICACIONES RESIDENCIALES DE 12 SEGUNDOS
@@ -593,7 +617,11 @@ export const AuthProvider = ({ children }) => {
   });
 
   useEffect(() => {
-    localStorage.setItem('hydro_home_notifications', JSON.stringify(notifications));
+    try {
+      localStorage.setItem('hydro_home_notifications', JSON.stringify(notifications));
+    } catch {
+      // Ignorar error de almacenamiento
+    }
   }, [notifications]);
 
   // Alerta destacada para el banner flotante de 12 segundos
@@ -602,22 +630,25 @@ export const AuthProvider = ({ children }) => {
   // Sistema de Toasts estilo Nordhealth
   const [toasts, setToasts] = useState([]);
 
-  // Inicializar canal de notificaciones nativas Android y solicitar permisos en primer arranque
+  // Inicializar canal de notificaciones nativas Android y solicitar permisos tras estabilizar la Activity
   useEffect(() => {
     if (!notificacionesActivas) return;
     let active = true;
-    (async () => {
-      try {
-        await crearCanalHydroHome();
-        if (active) {
-          await solicitarPermisoNotificacionesNativas();
+    const timer = setTimeout(() => {
+      (async () => {
+        try {
+          await crearCanalHydroHome();
+          if (active) {
+            await solicitarPermisoNotificacionesNativas();
+          }
+        } catch {
+          // Ignorar en entornos sin soporte nativo
         }
-      } catch {
-        // Ignorar en entornos sin soporte nativo
-      }
-    })();
+      })();
+    }, 1200);
     return () => {
       active = false;
+      clearTimeout(timer);
     };
   }, [notificacionesActivas]);
 
@@ -1435,7 +1466,11 @@ export const AuthProvider = ({ children }) => {
 
   const updateSyncInterval = (interval) => {
     setSyncInterval(interval);
-    localStorage.setItem('hydro_sync_interval', interval);
+    try {
+      localStorage.setItem('hydro_sync_interval', interval);
+    } catch {
+      // Ignorar error de almacenamiento
+    }
   };
 
   return (

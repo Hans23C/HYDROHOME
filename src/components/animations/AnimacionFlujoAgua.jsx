@@ -108,8 +108,28 @@ export const AnimacionFlujoAgua = ({
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!canvas) return undefined;
     const ctx = canvas.getContext('2d');
+    if (!ctx) return undefined;
+
+    const isMobile =
+      typeof window !== 'undefined' &&
+      (window.matchMedia?.('(pointer: coarse)')?.matches || window.innerWidth < 768);
+    const frameInterval = isMobile ? 33 : 16;
+    let lastFrameTime = 0;
+    let isVisible = true;
+    let isDocVisible = typeof document === 'undefined' || !document.hidden;
+    let isDarkCached = document.documentElement.classList.contains('dark');
+    let stopped = false;
+
+    const themeObserver = new MutationObserver(() => {
+      isDarkCached = document.documentElement.classList.contains('dark');
+      if (!isFlowing) drawFrame();
+    });
+    themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['class'],
+    });
 
     const updateSize = () => {
       if (canvas.parentElement) {
@@ -121,11 +141,7 @@ export const AnimacionFlujoAgua = ({
     };
     updateSize();
 
-    const render = () => {
-      if (isFlowing) {
-        phaseRef.current = (phaseRef.current + 0.04) % 1.0;
-      }
-
+    const drawFrame = () => {
       const width = canvas.width;
       const height = canvas.height;
       ctx.clearRect(0, 0, width, height);
@@ -137,7 +153,7 @@ export const AnimacionFlujoAgua = ({
       ctx.save();
       ctx.beginPath();
       safeRoundRect(ctx, 4, pipeY, Math.max(20, width - 8), pipeH, radius);
-      ctx.fillStyle = document.documentElement.classList.contains('dark') ? '#091624' : '#E2E8F0';
+      ctx.fillStyle = isDarkCached ? '#091624' : '#E2E8F0';
       ctx.fill();
       ctx.clip();
 
@@ -149,7 +165,7 @@ export const AnimacionFlujoAgua = ({
         ctx.fillStyle = grad;
         ctx.fillRect(4, pipeY, width - 8, pipeH);
 
-        const count = 10;
+        const count = isMobile ? 7 : 10;
         ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
         for (let i = 0; i < count; i++) {
           const tVal = (i / count + phaseRef.current) % 1.0;
@@ -171,33 +187,89 @@ export const AnimacionFlujoAgua = ({
       ctx.beginPath();
       safeRoundRect(ctx, 4, pipeY, Math.max(20, width - 8), pipeH, radius);
       ctx.lineWidth = 1.8;
-      ctx.strokeStyle = document.documentElement.classList.contains('dark')
+      ctx.strokeStyle = isDarkCached
         ? 'rgba(56, 189, 248, 0.45)'
         : 'rgba(8, 127, 173, 0.4)';
       ctx.stroke();
+    };
 
-      // Solo mantener el bucle a 60 FPS cuando hay flujo activo (ahorro de batería/CPU en pausa)
-      if (isFlowing) {
+    const scheduleNext = () => {
+      if (stopped || !isFlowing || animFrameRef.current !== null) return;
+      if (isVisible && isDocVisible) {
         animFrameRef.current = requestAnimationFrame(render);
-      } else {
-        animFrameRef.current = null;
+      }
+    };
+
+    const render = (now = 0) => {
+      animFrameRef.current = null;
+      if (stopped || !isVisible || !isDocVisible) return;
+
+      if (now - lastFrameTime >= frameInterval || lastFrameTime === 0) {
+        lastFrameTime = now;
+        if (isFlowing) {
+          phaseRef.current = (phaseRef.current + (isMobile ? 0.055 : 0.04)) % 1.0;
+        }
+        drawFrame();
+      }
+
+      if (isFlowing) {
+        scheduleNext();
       }
     };
 
     const handleResize = () => {
       updateSize();
-      if (!isFlowing) render();
+      if (!isFlowing) drawFrame();
     };
-    const resizeObserver = new ResizeObserver(handleResize);
-    if (canvas.parentElement) {
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(handleResize) : null;
+    if (resizeObserver && canvas.parentElement) {
       resizeObserver.observe(canvas.parentElement);
     }
 
-    render();
+    const handleVisibility = () => {
+      isDocVisible = !document.hidden;
+      if (isDocVisible && isFlowing) {
+        lastFrameTime = 0;
+        scheduleNext();
+      } else if (animFrameRef.current !== null) {
+        cancelAnimationFrame(animFrameRef.current);
+        animFrameRef.current = null;
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    let intersectionObserver = null;
+    if (typeof IntersectionObserver !== 'undefined') {
+      intersectionObserver = new IntersectionObserver(
+        (entries) => {
+          isVisible = Boolean(entries[0]?.isIntersecting);
+          if (isVisible && isFlowing) {
+            lastFrameTime = 0;
+            scheduleNext();
+          } else if (animFrameRef.current !== null) {
+            cancelAnimationFrame(animFrameRef.current);
+            animFrameRef.current = null;
+          }
+        },
+        { threshold: 0.01 }
+      );
+      intersectionObserver.observe(canvas);
+    }
+
+    drawFrame();
+    if (isFlowing) scheduleNext();
 
     return () => {
-      if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
-      resizeObserver.disconnect();
+      stopped = true;
+      document.removeEventListener('visibilitychange', handleVisibility);
+      themeObserver.disconnect();
+      if (intersectionObserver) intersectionObserver.disconnect();
+      if (animFrameRef.current !== null) {
+        cancelAnimationFrame(animFrameRef.current);
+        animFrameRef.current = null;
+      }
+      if (resizeObserver) resizeObserver.disconnect();
     };
   }, [isFlowing]);
 

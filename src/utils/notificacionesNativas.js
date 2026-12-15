@@ -41,7 +41,7 @@ export const crearCanalHydroHome = async () => {
         name: 'Alertas HYDROHOME',
         description:
           'Notificaciones de nivel de cisterna, presión, fugas y estado del ESP32',
-        importance: 5,
+        importance: 4,
         visibility: 1,
         vibration: true,
         lights: true,

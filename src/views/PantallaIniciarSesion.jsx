@@ -321,9 +321,17 @@ export const PantallaIniciarSesion = ({ onLoginSuccess }) => {
 
   return (
     <div className="min-h-dvh w-full bg-[#050B14] text-slate-100 flex flex-col items-center px-6 select-none relative overflow-x-hidden">
-      {/* Resplandor ambiental de fondo */}
-      <div className="fixed -top-32 -left-32 w-[440px] h-[440px] rounded-full bg-cyan-600/15 blur-[120px] pointer-events-none" />
-      <div className="fixed -bottom-32 -right-32 w-[440px] h-[440px] rounded-full bg-sky-500/15 blur-[120px] pointer-events-none" />
+      {/* Resplandor ambiental de fondo (radial-gradient sin blur-[120px] para 60 FPS en Android) */}
+      <div
+        aria-hidden="true"
+        className="fixed -top-32 -left-32 w-[440px] h-[440px] rounded-full pointer-events-none"
+        style={{ background: 'radial-gradient(circle, rgba(8,145,178,0.22) 0%, rgba(8,145,178,0) 70%)' }}
+      />
+      <div
+        aria-hidden="true"
+        className="fixed -bottom-32 -right-32 w-[440px] h-[440px] rounded-full pointer-events-none"
+        style={{ background: 'radial-gradient(circle, rgba(14,165,233,0.22) 0%, rgba(14,165,233,0) 70%)' }}
+      />
 
       {/* tsParticles: fondo fijo absoluto a pantalla completa */}
       <ParticulasAgua className="absolute inset-0 z-0 pointer-events-none" />

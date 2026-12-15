@@ -42,6 +42,19 @@ if (fs.existsSync(manifestPath)) {
     return match;
   });
 
+  // Asegurar atributos críticos de estabilidad y tráfico local HTTP (ESP32) en <application>
+  const requiredAppAttrs = [
+    ['android:usesCleartextTraffic', 'android:usesCleartextTraffic="true"'],
+    ['android:networkSecurityConfig', 'android:networkSecurityConfig="@xml/network_security_config"'],
+    ['android:hardwareAccelerated', 'android:hardwareAccelerated="true"'],
+    ['android:largeHeap', 'android:largeHeap="true"'],
+  ];
+  for (const [attrName, attrTag] of requiredAppAttrs) {
+    if (!manifest.includes(attrName)) {
+      manifest = manifest.replace('<application', `<application\n        ${attrTag}`);
+    }
+  }
+
   const requiredPermissions = [
     'android.permission.POST_NOTIFICATIONS',
     'android.permission.VIBRATE',

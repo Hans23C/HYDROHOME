@@ -20,11 +20,15 @@ import {
   Fit,
   Alignment,
   StateMachineInputType,
+  RuntimeLoader,
 } from '@rive-app/react-canvas';
 import { useAuth } from '../context/AuthContext';
 import { ParticulasBot } from '../components/common/ParticulasBot';
 import { AppleEmoji, AppleEmojiText } from '../components/common/AppleEmoji';
 import { procesarConversacionNatural } from '../utils/cerebroHydroBot';
+
+// Cargar Rive WASM localmente desde el APK para funcionar 100% offline y sin errores de red
+RuntimeLoader.setWasmUrl('/assets/Animaciones/rive.wasm');
 
 const quickReplySuggestions = [
   {
@@ -636,9 +640,17 @@ const EtapaIntroBot = ({ isTransitioning, onFinishIntro }) => {
         isTransitioning ? 'opacity-0 scale-95' : 'opacity-100 scale-100'
       }`}
     >
-      {/* Resplandores radiales ambientales */}
-      <div className="absolute -top-24 -left-24 w-72 h-72 rounded-full bg-cyan-400/20 dark:bg-cyan-500/15 blur-[90px] pointer-events-none" />
-      <div className="absolute -bottom-24 -right-24 w-72 h-72 rounded-full bg-sky-400/20 dark:bg-blue-500/15 blur-[90px] pointer-events-none" />
+      {/* Resplandores radiales ambientales (sin blur GPU costoso en Android) */}
+      <div
+        aria-hidden="true"
+        className="absolute -top-24 -left-24 w-72 h-72 rounded-full pointer-events-none"
+        style={{ background: 'radial-gradient(circle, rgba(6,182,212,0.22) 0%, rgba(6,182,212,0) 70%)' }}
+      />
+      <div
+        aria-hidden="true"
+        className="absolute -bottom-24 -right-24 w-72 h-72 rounded-full pointer-events-none"
+        style={{ background: 'radial-gradient(circle, rgba(14,165,233,0.2) 0%, rgba(14,165,233,0) 70%)' }}
+      />
 
       {/* Fondo de burbujas hídricas */}
       <ParticulasBot className="absolute inset-0 z-0 pointer-events-none" />
@@ -682,9 +694,17 @@ const EtapaOutroBot = ({ onReturnHome }) => {
 
   return (
     <div className="min-h-[calc(100vh-140px)] w-full relative overflow-hidden flex flex-col items-center justify-center px-6 text-center mx-auto bg-gradient-to-b from-sky-50/90 via-white to-cyan-50/80 dark:from-[#0B1726] dark:via-[#0B1726] dark:to-[#0B1726] animate-fadeIn">
-      {/* Resplandores radiales ambientales */}
-      <div className="absolute -top-24 -left-24 w-72 h-72 rounded-full bg-cyan-400/20 dark:bg-cyan-500/15 blur-[90px] pointer-events-none" />
-      <div className="absolute -bottom-24 -right-24 w-72 h-72 rounded-full bg-sky-400/20 dark:bg-blue-500/15 blur-[90px] pointer-events-none" />
+      {/* Resplandores radiales ambientales (sin blur GPU costoso en Android) */}
+      <div
+        aria-hidden="true"
+        className="absolute -top-24 -left-24 w-72 h-72 rounded-full pointer-events-none"
+        style={{ background: 'radial-gradient(circle, rgba(6,182,212,0.22) 0%, rgba(6,182,212,0) 70%)' }}
+      />
+      <div
+        aria-hidden="true"
+        className="absolute -bottom-24 -right-24 w-72 h-72 rounded-full pointer-events-none"
+        style={{ background: 'radial-gradient(circle, rgba(14,165,233,0.2) 0%, rgba(14,165,233,0) 70%)' }}
+      />
 
       {/* Fondo de burbujas hídricas */}
       <ParticulasBot className="absolute inset-0 z-0 pointer-events-none" />

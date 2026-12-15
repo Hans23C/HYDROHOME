@@ -3,16 +3,17 @@
   "appName": "HYDROHOME",
   "webDir": "dist",
   "server": {
-    "androidScheme": "https"
+    "androidScheme": "https",
+    "cleartext": true
   },
   "android": {
-    "backgroundColor": "#0F172A"
+    "backgroundColor": "#0F172A",
+    "allowMixedContent": true
   },
   "plugins": {
     "LocalNotifications": {
       "smallIcon": "ic_stat_hydrohome",
-      "iconColor": "#0284C7",
-      "sound": "default"
+      "iconColor": "#0284C7"
     }
   }
 }

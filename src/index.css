@@ -588,3 +588,53 @@ html.dark .filter-pill-inactive {
 .safe-area-scroll-bottom {
   padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 96px);
 }
+
+/* ============================================================== */
+/* OPTIMIZACIÓN GPU / FLUIDEZ 60 FPS EN ANDROID WEBVIEW Y MÓVILES */
+/* ============================================================== */
+@media (hover: none) and (pointer: coarse) {
+  .liquid-glass {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    contain: layout style;
+  }
+
+  .liquid-glass-card {
+    contain: layout style;
+  }
+
+  .liquid-glass-dock {
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+  }
+
+  .liquid-glass-pill {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .liquid-glass-pill::after {
+    animation: none;
+    display: none;
+  }
+
+  .animate-avatar-glow {
+    animation: none;
+    filter: none;
+  }
+
+  main {
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-hydro-glow,
+  .animate-avatar-float,
+  .animate-cyber-ring,
+  .animate-avatar-glow,
+  .animate-pulse-subtle,
+  .liquid-glass-pill::after {
+    animation: none !important;
+  }
+}

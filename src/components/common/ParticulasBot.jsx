@@ -86,8 +86,16 @@ export const ParticulasBot = ({ className = '' }) => {
       vy: 0,
     });
 
+    const isMobile =
+      typeof window !== 'undefined' &&
+      (window.matchMedia?.('(pointer: coarse)')?.matches || window.innerWidth < 768);
+    const frameInterval = isMobile ? 33 : 16;
+    let lastFrameTime = 0;
+    let isDocVisible = typeof document === 'undefined' || !document.hidden;
+    let stopped = false;
+
     const particulas = [];
-    const TOTAL_PARTICULAS = 32;
+    const TOTAL_PARTICULAS = isMobile ? 16 : 32;
 
     const ondas = [0, 1, 2].map((i) => ({
       progress: i / 3,
@@ -95,7 +103,7 @@ export const ParticulasBot = ({ className = '' }) => {
 
     const ajustarTamano = () => {
       const rect = canvas.getBoundingClientRect();
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = isMobile ? 1 : Math.min(window.devicePixelRatio || 1, 2);
       width = Math.max(rect.width, 1);
       height = Math.max(rect.height, 1);
 
@@ -144,7 +152,20 @@ export const ParticulasBot = ({ className = '' }) => {
 
     let tick = 0;
 
-    const dibujar = () => {
+    const scheduleNext = () => {
+      if (stopped || !isDocVisible || animationFrameId !== null) return;
+      animationFrameId = window.requestAnimationFrame(dibujar);
+    };
+
+    const dibujar = (now = 0) => {
+      animationFrameId = null;
+      if (stopped || !isDocVisible) return;
+
+      if (now - lastFrameTime < frameInterval && lastFrameTime !== 0) {
+        scheduleNext();
+        return;
+      }
+      lastFrameTime = now;
       tick += 1;
       ctx.clearRect(0, 0, width, height);
 
@@ -226,13 +247,27 @@ export const ParticulasBot = ({ className = '' }) => {
         ctx.stroke();
       }
 
-      animationFrameId = window.requestAnimationFrame(dibujar);
+      scheduleNext();
     };
 
-    animationFrameId = window.requestAnimationFrame(dibujar);
+    const handleVisibility = () => {
+      isDocVisible = !document.hidden;
+      if (isDocVisible) {
+        lastFrameTime = 0;
+        scheduleNext();
+      } else if (animationFrameId !== null) {
+        window.cancelAnimationFrame(animationFrameId);
+        animationFrameId = null;
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    scheduleNext();
 
     return () => {
-      if (animationFrameId) window.cancelAnimationFrame(animationFrameId);
+      stopped = true;
+      document.removeEventListener('visibilitychange', handleVisibility);
+      if (animationFrameId !== null) window.cancelAnimationFrame(animationFrameId);
       if (resizeObserver) resizeObserver.disconnect();
       window.removeEventListener('resize', ajustarTamano);
       window.removeEventListener('pointermove', onPointerMove);

@@ -110,7 +110,11 @@ export const obtenerReportes = () => {
   } catch (e) {
     console.error('Error al leer bitácora de incidencias:', e);
   }
-  localStorage.setItem(STORAGE_KEY_REPORTS, JSON.stringify(INCIDENCIAS_INICIALES));
+  try {
+    localStorage.setItem(STORAGE_KEY_REPORTS, JSON.stringify(INCIDENCIAS_INICIALES));
+  } catch {
+    // Ignorar error de cuota de almacenamiento
+  }
   return INCIDENCIAS_INICIALES;
 };
 
@@ -138,7 +142,11 @@ export const guardarReporte = (nuevo) => {
   };
 
   const listaActualizada = [item, ...actual];
-  localStorage.setItem(STORAGE_KEY_REPORTS, JSON.stringify(listaActualizada));
+  try {
+    localStorage.setItem(STORAGE_KEY_REPORTS, JSON.stringify(listaActualizada));
+  } catch {
+    // Ignorar error de cuota de almacenamiento
+  }
   return item;
 };
 
@@ -162,6 +170,10 @@ export const responderReporte = (id, responseText, newStatus, techName) => {
   };
 
   actual[index] = updated;
-  localStorage.setItem(STORAGE_KEY_REPORTS, JSON.stringify(actual));
+  try {
+    localStorage.setItem(STORAGE_KEY_REPORTS, JSON.stringify(actual));
+  } catch {
+    // Ignorar error de cuota de almacenamiento
+  }
   return updated;
 };
