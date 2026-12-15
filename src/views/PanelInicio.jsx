@@ -12,6 +12,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { AnimacionNivelCisterna } from '../components/animations/AnimacionNivelCisterna';
 import { AnimacionFlujoAgua } from '../components/animations/AnimacionFlujoAgua';
 import { TarjetaPresionHidraulica } from '../components/animations/TarjetaPresionHidraulica';
+import { TarjetaMetaAhorroAgua } from '../components/home/TarjetaMetaAhorroAgua';
 import { AppleEmoji } from '../components/common/AppleEmoji';
 import { PanelControlBombaInteligente } from '../components/modals/PanelControlBombaInteligente';
 import {
@@ -851,6 +852,11 @@ export const PanelInicio = ({
           esp32Enabled={esp32Enabled}
           esp32Online={esp32Online}
           sensorCode="ESP32-PRES-01"
+        />
+
+        <TarjetaMetaAhorroAgua
+          systemId={activeSystem?.id}
+          dailyConsumption={activeSystem?.dailyConsumption ?? 248}
         />
       </div>
 

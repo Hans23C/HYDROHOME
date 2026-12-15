@@ -106,12 +106,59 @@ export const PantallaIniciarSesion = ({ onLoginSuccess }) => {
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const authTimerRef = useRef(null);
+  const swipeStartRef = useRef(null);
 
   useEffect(() => {
     return () => {
       if (authTimerRef.current) clearTimeout(authTimerRef.current);
     };
   }, []);
+
+  // Soporte de botón físico Atrás de Android dentro de Login/Registro
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const prevHandler = window.__hydroHandleBack;
+    window.__hydroHandleBack = () => {
+      if (view === 'login' || view === 'register') {
+        setView('welcome');
+        setRegisterTouched(INITIAL_REGISTER_TOUCHED);
+        setError('');
+        return true;
+      }
+      return false;
+    };
+    return () => {
+      window.__hydroHandleBack = prevHandler;
+    };
+  }, [view]);
+
+  const handleAuthTouchStart = (e) => {
+    if (view === 'welcome' || !e.touches || e.touches.length !== 1) return;
+    const tag = e.target?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    const touch = e.touches[0];
+    swipeStartRef.current = { x: touch.clientX, y: touch.clientY, time: e.timeStamp };
+  };
+
+  const handleAuthTouchEnd = (e) => {
+    const start = swipeStartRef.current;
+    swipeStartRef.current = null;
+    if (!start || view === 'welcome' || !e.changedTouches?.[0]) return;
+    const end = e.changedTouches[0];
+    const dx = end.clientX - start.x;
+    const dy = end.clientY - start.y;
+    const dt = Math.max(1, e.timeStamp - start.time);
+    const isFastSwipe = dx > 42 && dt < 320;
+    if ((dx > 68 || isFastSwipe) && Math.abs(dx) > Math.abs(dy) * 1.4) {
+      setView('welcome');
+      resetRegisterFeedback();
+      try {
+        navigator.vibrate?.(10);
+      } catch {
+        // Ignorar si no hay vibración disponible
+      }
+    }
+  };
 
   // Validaciones en tiempo real del formulario Crear Cuenta
   const fullNameError = validateFullName(fullName);
@@ -320,7 +367,11 @@ export const PantallaIniciarSesion = ({ onLoginSuccess }) => {
   };
 
   return (
-    <div className="min-h-dvh w-full bg-[#050B14] text-slate-100 flex flex-col items-center px-6 select-none relative overflow-x-hidden">
+    <div
+      onTouchStart={handleAuthTouchStart}
+      onTouchEnd={handleAuthTouchEnd}
+      className="min-h-dvh w-full bg-[#050B14] text-slate-100 flex flex-col items-center px-6 select-none relative overflow-x-hidden"
+    >
       {/* Resplandor ambiental de fondo (radial-gradient sin blur-[120px] para 60 FPS en Android) */}
       <div
         aria-hidden="true"

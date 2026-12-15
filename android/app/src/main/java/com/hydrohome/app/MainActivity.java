@@ -6,6 +6,7 @@ import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import androidx.activity.EdgeToEdge;
+import androidx.activity.OnBackPressedCallback;
 import androidx.core.splashscreen.SplashScreen;
 import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeActivity;
@@ -49,6 +50,37 @@ public class MainActivity extends BridgeActivity {
                     }
                 });
             }
+        } catch (Exception ignored) {
+            // Nunca bloquear el arranque principal
+        }
+
+        // Intercepta el botón/gesto físico "Atrás" de Android para regresar a la pantalla anterior dentro de la app
+        try {
+            getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+                @Override
+                public void handleOnBackPressed() {
+                    try {
+                        Bridge currentBridge = getBridge();
+                        WebView webView = currentBridge != null ? currentBridge.getWebView() : null;
+                        if (webView != null) {
+                            webView.evaluateJavascript(
+                                "(function(){try{return window.__hydroHandleBack ? Boolean(window.__hydroHandleBack()) : false;}catch(e){return false;}})()",
+                                value -> {
+                                    if (!"true".equals(value) && !isFinishing()) {
+                                        moveTaskToBack(true);
+                                    }
+                                }
+                            );
+                            return;
+                        }
+                    } catch (Exception ignored) {
+                        // Respaldo seguro
+                    }
+                    if (!isFinishing()) {
+                        moveTaskToBack(true);
+                    }
+                }
+            });
         } catch (Exception ignored) {
             // Nunca bloquear el arranque principal
         }
